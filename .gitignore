@@ -6,3 +6,11 @@ data/
 *.mp4
 *.wav
 .DS_Store
+
+# InsForge CLI project binding contains backend credentials
+.insforge/
+# Env and generated local secrets
+.env.*
+!.env.example
+*.pem
+credentials.json
