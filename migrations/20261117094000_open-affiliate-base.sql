@@ -1,5 +1,5 @@
 -- Open Affiliate / InsForge initial schema. Additive; project-owned public schema only.
--- Existing public.products is left unchanged; new marketing tables are prefixed oa_.
+-- The existing product catalog is left unchanged; new application tables use oa_ prefixes.
 -- All app tables are private to the server-side project administrator until user auth
 -- and corresponding owner-specific RLS policies have been implemented and tested.
 CREATE TABLE IF NOT EXISTS public.jobs (
