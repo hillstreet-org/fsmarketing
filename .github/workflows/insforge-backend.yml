@@ -1,0 +1,41 @@
+name: InsForge Backend Verify and Migrate
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Review schema first, then apply approved migrations"
+        type: choice
+        required: true
+        default: inspect
+        options:
+          - inspect
+          - migrate
+          - audit
+permissions:
+  contents: read
+concurrency:
+  group: insforge-backend-operations
+  cancel-in-progress: false
+jobs:
+  manage-backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      INSFORGE_ACCESS_TOKEN: ${{ secrets.INSFORGE_USER_API_KEY }}
+      INSFORGE_BACKEND_OPERATION: ${{ inputs.operation }}
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify InsForge backend and run selected operation
+        run: bash scripts/insforge_backend.sh
+      - name: Upload sanitized database verification
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: insforge-backend-verification
+          path: insforge-backend-safe-report.json
+          retention-days: 7
+          if-no-files-found: warn
