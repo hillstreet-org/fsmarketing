@@ -1,0 +1,9 @@
+-- DEPRECATED draft schema. DO NOT APPLY.
+-- Production InsForge app schema was provisioned with GitHub Actions and
+-- migrated using migrations/20261117094000_open-affiliate-base.sql on main.
+-- Project: 0720eca9-bdbc-467b-9519-e0e5070d669a
+-- Canonical public tables: jobs, studio_settings, api_tokens, mcp_integrations,
+-- oa_products, oa_assets, oa_video_projects, oa_render_outputs,
+-- oa_approval_events, oa_publication_jobs.
+-- Access restricted by RLS and revoked anon/authenticated privileges.
+-- The pre-existing public.products table is not owned by Open Affiliate.

@@ -1,11 +1,11 @@
-import os, io, re, uuid, html, json, time, sqlite3, secrets, shutil, subprocess, threading
+import os, io, re, uuid, html, json, time, secrets, subprocess, threading
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, JSONResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from PIL import Image, ImageOps, UnidentifiedImageError
-
 from monitoring import initialize_monitoring, monitor_render, capture_render_failure
+from storage import connect as db_connect, initialize
 
 initialize_monitoring()
 
@@ -18,17 +18,11 @@ security=HTTPBasic()
 render_lock=threading.Lock()
 
 def connect():
-    c=sqlite3.connect(DB,timeout=30)
-    c.row_factory=sqlite3.Row
-    return c
+    return db_connect(DB)
 
 def init():
-    with connect() as c:
-        c.execute("PRAGMA journal_mode=WAL")
-        c.execute("""CREATE TABLE IF NOT EXISTS jobs(
-          id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
-          created INTEGER NOT NULL, error TEXT, outputs TEXT NOT NULL DEFAULT '[]')""")
-        c.execute("UPDATE jobs SET status='failed',error='Interrupted by service restart' WHERE status IN ('queued','rendering')")
+    initialize(DB)
+
 init()
 
 def authorize(credentials:HTTPBasicCredentials=Depends(security)):
@@ -43,47 +37,11 @@ def authorize(credentials:HTTPBasicCredentials=Depends(security)):
 def health():
     return {"status":"ok","renderer":"ffmpeg","password_configured":bool(os.getenv("APP_PASSWORD"))}
 
-def page(body):
-    return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Affiliate</title>
-<style>
-*{box-sizing:border-box}body{background:#0d1118;color:#eaf0fa;font-family:system-ui,sans-serif;margin:0}
-main{max-width:1000px;margin:auto;padding:32px 18px}h1{font-size:30px}h2{font-size:20px}
-p,small{color:#a6b1c4}a{color:#8ebcff}.panel{border:1px solid #303b50;background:#171f2c;border-radius:14px;padding:22px;margin:18px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}
-label{display:block;font-weight:600;margin-bottom:8px}input,textarea,button{width:100%;padding:12px;border-radius:8px;border:1px solid #3c485b;background:#101722;color:#fff;font:inherit}
-textarea{height:90px}button{background:#2563eb;cursor:pointer;font-weight:700;border:0}
-button:hover{background:#1d4ed8}table{border-collapse:collapse;width:100%}td,th{padding:12px;text-align:left;border-bottom:1px solid #334155}
-.status{font-weight:700}code{font-size:12px;overflow-wrap:anywhere}.hint{font-size:13px}
-</style></head><body><main>"""+body+"""</main></body></html>""")
-
 @app.get("/",response_class=HTMLResponse)
 def home(_=Depends(authorize)):
-    with connect() as c:
-        jobs=c.execute("SELECT * FROM jobs ORDER BY created DESC LIMIT 30").fetchall()
-    rows=[]
-    for j in jobs:
-        links=[]
-        for i,filename in enumerate(json.loads(j["outputs"])):
-            links.append(f'<a href="/video/{j["id"]}/{i}">Variant {i+1} MP4</a>')
-        rows.append("<tr><td>"+html.escape(j["name"])+"</td><td class='status'>"+html.escape(j["status"])+
-                    "</td><td>"+(" · ".join(links) or html.escape(j["error"] or "Processing..."))+"</td></tr>")
-    return page("""<h1>Open Affiliate</h1>
-<p>Automated 9:16 product videos · Free and open-source renderer · Human review before publication</p>
-<section class="panel"><h2>Create a video batch</h2>
-<form action="/create" method="post" enctype="multipart/form-data">
-<div class="grid"><div><label>Product name</label><input name="name" maxlength="100" required placeholder="e.g. Wireless earbuds"></div>
-<div><label>Affiliate disclosure</label><input name="disclosure" maxlength="100" value="Affiliate link: I may earn a commission" required></div></div>
-<p><label>Verified features (one per line)</label><textarea name="features" maxlength="800" required placeholder="Feature 1&#10;Feature 2"></textarea></p>
-<p><label>Call to action</label><input name="cta" maxlength="130" value="See product details through the affiliate link" required></p>
-<p><label>Upload your licensed product images (1 to 6; JPG/PNG/WebP)</label>
-<input type="file" name="images" accept="image/jpeg,image/png,image/webp" required multiple></p>
-<button type="submit">Generate 3 video variations</button>
-<p class="hint">Offline narration uses eSpeak NG. Output is 720×1280, 24 fps, around 18 seconds.
-No TikTok autoposting, misleading testimonials, or unlicensed music.</p></form></section>
-<section class="panel"><h2>Render queue</h2><p class="hint">Refresh this page to see completed jobs.</p>
-<table><thead><tr><th>Product</th><th>Status</th><th>Results</th></tr></thead><tbody>"""+
-"".join(rows)+"""</tbody></table></section>""")
+    """Serve the responsive Open Affiliate control-plane dashboard."""
+    return FileResponse(Path(__file__).with_name("studio.html"), media_type="text/html")
+
 
 def run(args,timeout=240):
     subprocess.run(args,check=True,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,timeout=timeout)
@@ -184,3 +142,7 @@ def video(job:str,index:int,_=Depends(authorize)):
     path=ROOT/job/outputs[index]
     if not path.is_file():raise HTTPException(404)
     return FileResponse(path,media_type="video/mp4",filename=f"affiliate-video-{index+1}.mp4")
+
+# Register the secured workspace, token and limited MCP APIs.
+from admin_api import install as install_admin_api
+install_admin_api(app, connect, authorize)
