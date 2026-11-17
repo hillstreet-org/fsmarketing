@@ -9,7 +9,7 @@ ROOT=Path(os.environ.get("DATA_DIR","/data"))
 ROOT.mkdir(parents=True,exist_ok=True)
 DB=ROOT/"factory.sqlite3"
 FONT="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-app=FastAPI(title="Affiliate Video Factory",docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title="Open Affiliate",docs_url=None,redoc_url=None,openapi_url=None)
 security=HTTPBasic()
 render_lock=threading.Lock()
 
@@ -41,7 +41,7 @@ def health():
 
 def page(body):
     return HTMLResponse("""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Affiliate Video Factory</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Open Affiliate</title>
 <style>
 *{box-sizing:border-box}body{background:#0d1118;color:#eaf0fa;font-family:system-ui,sans-serif;margin:0}
 main{max-width:1000px;margin:auto;padding:32px 18px}h1{font-size:30px}h2{font-size:20px}
@@ -64,7 +64,7 @@ def home(_=Depends(authorize)):
             links.append(f'<a href="/video/{j["id"]}/{i}">Variant {i+1} MP4</a>')
         rows.append("<tr><td>"+html.escape(j["name"])+"</td><td class='status'>"+html.escape(j["status"])+
                     "</td><td>"+(" · ".join(links) or html.escape(j["error"] or "Processing..."))+"</td></tr>")
-    return page("""<h1>Affiliate Video Factory</h1>
+    return page("""<h1>Open Affiliate</h1>
 <p>Automated 9:16 product videos · Free and open-source renderer · Human review before publication</p>
 <section class="panel"><h2>Create a video batch</h2>
 <form action="/create" method="post" enctype="multipart/form-data">

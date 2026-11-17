@@ -23,7 +23,7 @@ def test_app_denies_wrong_password():
 def test_app_accepts_authorized_user():
     r=client.get("/",auth=("admin","test-only-password"))
     assert r.status_code == 200
-    assert "Affiliate Video Factory" in r.text
+    assert "Open Affiliate" in r.text
 
 def test_missing_render_is_not_available():
     r=client.get("/video/"+"a"*32+"/0",auth=("admin","test-only-password"))
