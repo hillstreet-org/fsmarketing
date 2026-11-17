@@ -1,0 +1,59 @@
+name: InsForge Backend Bootstrap (manual)
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Inspect first, then create or link backend"
+        type: choice
+        required: true
+        default: inspect
+        options: [inspect, create, link]
+      organization_id:
+        description: "Existing InsForge organization ID"
+        type: string
+        required: false
+      project_id:
+        description: "Existing project ID (only for link)"
+        type: string
+        required: false
+      region:
+        description: "Cloud backend region"
+        type: choice
+        default: ap-southeast
+        options: [ap-southeast, us-east, us-west, eu-central]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: insforge-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      INSFORGE_ACCESS_TOKEN: ${{ secrets.INSFORGE_USER_API_KEY }}
+      INSFORGE_OPERATION: ${{ inputs.operation }}
+      INSFORGE_ORG_ID: ${{ inputs.organization_id }}
+      INSFORGE_PROJECT_ID: ${{ inputs.project_id }}
+      INSFORGE_REGION: ${{ inputs.region }}
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run InsForge CLI in the actual repository checkout
+        run: bash scripts/insforge_bootstrap.sh
+      - name: Upload safe setup report and generated AGENTS instructions
+        uses: actions/upload-artifact@v4
+        with:
+          name: insforge-bootstrap-report
+          path: |
+            AGENTS.md
+            insforge-safe-report.json
+            insforge-safe-report.txt
+          retention-days: 7
+          if-no-files-found: error
