@@ -13,6 +13,10 @@ if [[ "$INSFORGE_OPERATION" != "inspect" && "$INSFORGE_OPERATION" != "create" &&
   exit 2
 fi
 
+# Headless API-key login is required; without it the CLI starts browser OAuth.
+# GitHub masks registered secret values; do not enable shell xtrace.
+set +x
+npx --yes @insforge/cli login --user-api-key "$INSFORGE_ACCESS_TOKEN" --json > /tmp/insforge-login.json
 npx --yes @insforge/cli whoami --json > /tmp/insforge-whoami.json
 
 if [[ "$INSFORGE_OPERATION" == "inspect" ]]; then
