@@ -1,5 +1,6 @@
 -- Open Affiliate / InsForge initial schema. Additive; project-owned public schema only.
--- All tables are private to the server-side project administrator until user auth
+-- Existing public.products is left unchanged; new marketing tables are prefixed oa_.
+-- All app tables are private to the server-side project administrator until user auth
 -- and corresponding owner-specific RLS policies have been implemented and tested.
 CREATE TABLE IF NOT EXISTS public.jobs (
   id TEXT PRIMARY KEY,
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS public.mcp_integrations (
   status TEXT NOT NULL DEFAULT 'unverified',
   created_at INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS public.products (
+CREATE TABLE IF NOT EXISTS public.oa_products (
   id TEXT PRIMARY KEY,
   owner_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
   title TEXT NOT NULL,
@@ -40,9 +41,9 @@ CREATE TABLE IF NOT EXISTS public.products (
   verified_claims JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS public.assets (
+CREATE TABLE IF NOT EXISTS public.oa_assets (
   id TEXT PRIMARY KEY,
-  product_id TEXT REFERENCES public.products(id) ON DELETE SET NULL,
+  product_id TEXT REFERENCES public.oa_products(id) ON DELETE SET NULL,
   storage_key TEXT NOT NULL UNIQUE,
   media_type TEXT NOT NULL,
   rights_source TEXT NOT NULL,
@@ -50,10 +51,10 @@ CREATE TABLE IF NOT EXISTS public.assets (
   checksum_sha256 TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS public.video_projects (
+CREATE TABLE IF NOT EXISTS public.oa_video_projects (
   id TEXT PRIMARY KEY,
   owner_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
-  product_id TEXT REFERENCES public.products(id) ON DELETE SET NULL,
+  product_id TEXT REFERENCES public.oa_products(id) ON DELETE SET NULL,
   title TEXT NOT NULL,
   aspect_ratio TEXT NOT NULL DEFAULT '9:16',
   state TEXT NOT NULL DEFAULT 'draft',
@@ -61,9 +62,9 @@ CREATE TABLE IF NOT EXISTS public.video_projects (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS public.render_outputs (
+CREATE TABLE IF NOT EXISTS public.oa_render_outputs (
   id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL REFERENCES public.video_projects(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES public.oa_video_projects(id) ON DELETE CASCADE,
   version INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'queued',
   object_key TEXT,
@@ -75,17 +76,17 @@ CREATE TABLE IF NOT EXISTS public.render_outputs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE(project_id, version)
 );
-CREATE TABLE IF NOT EXISTS public.approval_events (
+CREATE TABLE IF NOT EXISTS public.oa_approval_events (
   id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL REFERENCES public.video_projects(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES public.oa_video_projects(id) ON DELETE CASCADE,
   actor_id TEXT NOT NULL,
   decision TEXT NOT NULL CHECK(decision IN ('approved','rejected','changes_requested')),
   notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
-CREATE TABLE IF NOT EXISTS public.publication_jobs (
+CREATE TABLE IF NOT EXISTS public.oa_publication_jobs (
   id TEXT PRIMARY KEY,
-  project_id TEXT NOT NULL REFERENCES public.video_projects(id),
+  project_id TEXT NOT NULL REFERENCES public.oa_video_projects(id),
   destination TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'awaiting_approval',
   platform_post_id TEXT,
@@ -94,27 +95,27 @@ CREATE TABLE IF NOT EXISTS public.publication_jobs (
   error_message TEXT
 );
 CREATE INDEX IF NOT EXISTS oa_api_tokens_expiry ON public.api_tokens(expires_at);
-CREATE INDEX IF NOT EXISTS oa_products_owner ON public.products(owner_id);
-CREATE INDEX IF NOT EXISTS oa_assets_product ON public.assets(product_id);
-CREATE INDEX IF NOT EXISTS oa_video_projects_owner ON public.video_projects(owner_id);
-CREATE INDEX IF NOT EXISTS oa_video_projects_product ON public.video_projects(product_id);
-CREATE INDEX IF NOT EXISTS oa_render_outputs_project ON public.render_outputs(project_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS oa_publication_jobs_status ON public.publication_jobs(status);
+CREATE INDEX IF NOT EXISTS oa_products_owner ON public.oa_products(owner_id);
+CREATE INDEX IF NOT EXISTS oa_assets_product ON public.oa_assets(product_id);
+CREATE INDEX IF NOT EXISTS oa_video_projects_owner ON public.oa_video_projects(owner_id);
+CREATE INDEX IF NOT EXISTS oa_video_projects_product ON public.oa_video_projects(product_id);
+CREATE INDEX IF NOT EXISTS oa_render_outputs_project ON public.oa_render_outputs(project_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS oa_publication_jobs_status ON public.oa_publication_jobs(status);
 
 ALTER TABLE public.jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.studio_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.api_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mcp_integrations ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.assets ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.video_projects ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.render_outputs ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.approval_events ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.publication_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oa_products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oa_assets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oa_video_projects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oa_render_outputs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oa_approval_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.oa_publication_jobs ENABLE ROW LEVEL SECURITY;
 -- No client role can read or write private application data by default.
 REVOKE ALL ON TABLE
   public.jobs, public.studio_settings, public.api_tokens,
-  public.mcp_integrations, public.products, public.assets,
-  public.video_projects, public.render_outputs,
-  public.approval_events, public.publication_jobs
+  public.mcp_integrations, public.oa_products, public.oa_assets,
+  public.oa_video_projects, public.oa_render_outputs,
+  public.oa_approval_events, public.oa_publication_jobs
 FROM PUBLIC, anon, authenticated;
