@@ -27,15 +27,15 @@ if [[ "$MODE" == audit ]]; then
 fi
 npx --yes @insforge/cli db migrations list --json > /tmp/oa-migrations.json
 npx --yes @insforge/cli db query \
-  "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('jobs','studio_settings','api_tokens','mcp_integrations','products','assets','video_projects','render_outputs','approval_events','publication_jobs') ORDER BY table_name" \
+  "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('jobs','studio_settings','api_tokens','mcp_integrations','oa_products','oa_assets','oa_video_projects','oa_render_outputs','oa_approval_events','oa_publication_jobs') ORDER BY table_name" \
   --json > /tmp/oa-tables.json
 npx --yes @insforge/cli db query \
-  "SELECT table_name,column_name,data_type,udt_name FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('jobs','studio_settings','api_tokens','mcp_integrations','products','assets','video_projects','render_outputs','approval_events','publication_jobs') AND column_name IN ('id','product_id','project_id','owner_id') ORDER BY table_name,column_name" \
+  "SELECT table_name,column_name,data_type,udt_name FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('jobs','studio_settings','api_tokens','mcp_integrations','oa_products','oa_assets','oa_video_projects','oa_render_outputs','oa_approval_events','oa_publication_jobs') AND column_name IN ('id','product_id','project_id','owner_id') ORDER BY table_name,column_name" \
   --json > /tmp/oa-columns.json
 python3 - <<'PY'
 import json, os
 from pathlib import Path
-expected={"jobs","studio_settings","api_tokens","mcp_integrations","products","assets","video_projects","render_outputs","approval_events","publication_jobs"}
+expected={"jobs","studio_settings","api_tokens","mcp_integrations","oa_products","oa_assets","oa_video_projects","oa_render_outputs","oa_approval_events","oa_publication_jobs"}
 raw_tables=json.loads(Path("/tmp/oa-tables.json").read_text())
 raw_columns=json.loads(Path("/tmp/oa-columns.json").read_text())
 def find_rows(obj, fields):
