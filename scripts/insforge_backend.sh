@@ -29,17 +29,34 @@ npx --yes @insforge/cli db migrations list --json > /tmp/oa-migrations.json
 npx --yes @insforge/cli db query \
   "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('jobs','studio_settings','api_tokens','mcp_integrations','products','assets','video_projects','render_outputs','approval_events','publication_jobs') ORDER BY table_name" \
   --json > /tmp/oa-tables.json
+npx --yes @insforge/cli db query \
+  "SELECT table_name,column_name,data_type,udt_name FROM information_schema.columns WHERE table_schema='public' AND table_name IN ('jobs','studio_settings','api_tokens','mcp_integrations','products','assets','video_projects','render_outputs','approval_events','publication_jobs') AND column_name IN ('id','product_id','project_id','owner_id') ORDER BY table_name,column_name" \
+  --json > /tmp/oa-columns.json
 python3 - <<'PY'
-import json
+import json, os
 from pathlib import Path
 expected={"jobs","studio_settings","api_tokens","mcp_integrations","products","assets","video_projects","render_outputs","approval_events","publication_jobs"}
-data=json.loads(Path("/tmp/oa-tables.json").read_text())
-rows=data.get("rows",[]) if isinstance(data,dict) else data if isinstance(data,list) else []
-found=sorted({x["table_name"] for x in rows if isinstance(x,dict) and x.get("table_name") in expected})
+raw_tables=json.loads(Path("/tmp/oa-tables.json").read_text())
+raw_columns=json.loads(Path("/tmp/oa-columns.json").read_text())
+def find_rows(obj, fields):
+    rows=[]
+    if isinstance(obj,dict):
+        if "table_name" in obj and isinstance(obj["table_name"],str):
+            rows.append({k:str(obj[k]) for k in fields if k in obj and isinstance(obj[k],(str,int))})
+        for value in obj.values(): rows.extend(find_rows(value,fields))
+    elif isinstance(obj,list):
+        for value in obj: rows.extend(find_rows(value,fields))
+    return rows
+table_rows=find_rows(raw_tables,["table_name"])
+columns=find_rows(raw_columns,["table_name","column_name","data_type","udt_name"])
+found=sorted({r["table_name"] for r in table_rows if r["table_name"] in expected})
 missing=sorted(expected-set(found))
 report={"project":"open-affiliate","project_id":"0720eca9-bdbc-467b-9519-e0e5070d669a",
-        "operation":__import__("os").environ.get("INSFORGE_BACKEND_OPERATION","unknown"),
+        "operation":os.environ.get("INSFORGE_BACKEND_OPERATION","unknown"),
         "expected_tables":len(expected),"found_tables":found,"missing_tables":missing,
+        "column_types":[x for x in columns if x.get("table_name") in expected],
+        "table_response_top_level_keys":sorted(raw_tables.keys()) if isinstance(raw_tables,dict) else [],
+        "column_response_top_level_keys":sorted(raw_columns.keys()) if isinstance(raw_columns,dict) else [],
         "inspection_succeeded":True}
 Path("insforge-backend-safe-report.json").write_text(json.dumps(report,indent=2)+"\n")
 print("InsForge safe schema verification:",len(found),"of",len(expected),"application tables")
