@@ -152,3 +152,31 @@ def test_worker_records_caught_failure_and_reports_it(monkeypatch):
 
 def test_docker_packages_monitoring_module():
     assert "COPY main.py monitoring.py ." in Path("Dockerfile").read_text()
+
+
+def test_actual_asgi_exception_has_no_http_credentials_or_content():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    class MemoryTransport(Transport):
+        envelopes = []
+        def capture_envelope(self, envelope):
+            self.envelopes.append(envelope)
+    try:
+        monitoring.initialize_monitoring({"SENTRY_DSN": DSN, "SENTRY_TRACES_SAMPLE_RATE": "1"}, transport=MemoryTransport)
+        app = FastAPI()
+        @app.post("/test-error")
+        async def error_route():
+            raise RuntimeError("sensitive-asgi-sentinel")
+        with TestClient(app, raise_server_exceptions=False) as client:
+            response = client.post("/test-error?private=sensitive-asgi-sentinel", headers={"Authorization":"Bearer sensitive-asgi-sentinel", "Cookie":"private=sensitive-asgi-sentinel"}, json={"product":"sensitive-asgi-sentinel"})
+            assert response.status_code == 500
+        sentry_sdk.flush(timeout=1)
+        payloads = [item.payload.json for envelope in MemoryTransport.envelopes for item in envelope.items if item.headers.get("type") in ("event", "transaction")]
+        errors = [p for p in payloads if "exception" in p]
+        assert len(errors) == 1
+        assert "sensitive-asgi-sentinel" not in json.dumps(payloads)
+        assert all("request" not in p and "user" not in p for p in payloads)
+    finally:
+        sentry_sdk.get_client().close(timeout=0)
+        sentry_sdk.get_global_scope().set_client(None)
+        monitoring._enabled = False
