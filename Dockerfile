@@ -3,7 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg espeak-n
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY main.py .
+COPY main.py monitoring.py .
 ENV PYTHONUNBUFFERED=1 DATA_DIR=/data PORT=8080
 RUN mkdir -p /data
 EXPOSE 8080

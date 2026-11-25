@@ -5,6 +5,10 @@ from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, JSON
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from monitoring import initialize_monitoring, monitor_render, capture_render_failure
+
+initialize_monitoring()
+
 ROOT=Path(os.environ.get("DATA_DIR","/data"))
 ROOT.mkdir(parents=True,exist_ok=True)
 DB=ROOT/"factory.sqlite3"
@@ -105,6 +109,7 @@ def make_scene(image_path,text,audio_text,target,work,index):
          "-pix_fmt","yuv420p","-c:a","aac","-b:a","96k","-af","apad",
          "-movflags","+faststart",str(target)],180)
 
+@monitor_render
 def worker(job,name,features,cta,disclosure,assets):
     with render_lock:
         work=ROOT/job
@@ -135,6 +140,7 @@ def worker(job,name,features,cta,disclosure,assets):
                 outputs.append(output)
             update(job,"complete",outputs=outputs)
         except Exception as exc:
+            capture_render_failure(exc)
             update(job,"failed",error=str(exc)[:400])
 
 @app.post("/create")
