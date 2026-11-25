@@ -50,7 +50,7 @@ def test_one_initializer_with_explicit_privacy_defaults(monkeypatch):
     assert monitoring.initialize_monitoring({"SENTRY_DSN": DSN}) is True
     init.assert_called_once()
     options = init.call_args.kwargs
-    assert options["traces_sample_rate"] == 0
+    assert options["traces_sampler"]({"parent_sampled": True}) == 0
     assert options["data_collection"]["user_info"] is False
     assert options["data_collection"]["stack_frame_variables"] is False
     assert options["data_collection"]["http_bodies"] == []
@@ -176,6 +176,70 @@ def test_actual_asgi_exception_has_no_http_credentials_or_content():
         assert len(errors) == 1
         assert "sensitive-asgi-sentinel" not in json.dumps(payloads)
         assert all("request" not in p and "user" not in p for p in payloads)
+    finally:
+        sentry_sdk.get_client().close(timeout=0)
+        sentry_sdk.get_global_scope().set_client(None)
+        monitoring._enabled = False
+
+
+@pytest.mark.parametrize("phase", ["scope-enter", "tag", "transaction-enter", "transaction-exit", "scope-exit"])
+def test_monitoring_failures_execute_worker_exactly_once(monkeypatch, phase):
+    monkeypatch.setattr(monitoring, "_enabled", True)
+    class Context:
+        def __init__(self, name):
+            self.name = name
+        def __enter__(self):
+            if phase == self.name + "-enter":
+                raise RuntimeError("telemetry setup failed")
+            scope = Mock()
+            if phase == "tag":
+                scope.set_tag.side_effect = RuntimeError("telemetry tag failed")
+            return scope
+        def __exit__(self, *args):
+            if phase == self.name + "-exit":
+                raise RuntimeError("telemetry cleanup failed")
+    monkeypatch.setattr(sentry_sdk, "isolation_scope", lambda: Context("scope"))
+    monkeypatch.setattr(sentry_sdk, "start_transaction", lambda **kwargs: Context("transaction"))
+    function = Mock(return_value="rendered")
+    wrapped = monitoring.monitor_render(function)
+    assert wrapped("d" * 32) == "rendered"
+    function.assert_called_once_with("d" * 32)
+
+
+def test_cleanup_failure_preserves_original_application_exception(monkeypatch):
+    monkeypatch.setattr(monitoring, "_enabled", True)
+    class Context:
+        def __enter__(self):
+            return Mock()
+        def __exit__(self, *args):
+            raise RuntimeError("telemetry cleanup failed")
+    monkeypatch.setattr(sentry_sdk, "isolation_scope", Context)
+    monkeypatch.setattr(sentry_sdk, "start_transaction", lambda **kwargs: Context())
+    original = ValueError("application failure")
+    function = Mock(side_effect=original)
+    with pytest.raises(ValueError) as error:
+        monitoring.monitor_render(function)("d" * 32)
+    assert error.value is original
+    function.assert_called_once()
+
+
+def test_untrusted_sampled_parent_cannot_override_zero_local_budget():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    class MemoryTransport(Transport):
+        envelopes = []
+        def capture_envelope(self, envelope):
+            self.envelopes.append(envelope)
+    try:
+        monitoring.initialize_monitoring({"SENTRY_DSN": DSN, "SENTRY_TRACES_SAMPLE_RATE": "0"}, transport=MemoryTransport)
+        app = FastAPI()
+        @app.get("/budget")
+        async def budget():
+            return {"ok": True}
+        with TestClient(app) as client:
+            assert client.get("/budget", headers={"sentry-trace": "a" * 32 + "-" + "b" * 16 + "-1"}).status_code == 200
+        sentry_sdk.flush(timeout=1)
+        assert not any(item.headers.get("type") == "transaction" for envelope in MemoryTransport.envelopes for item in envelope.items)
     finally:
         sentry_sdk.get_client().close(timeout=0)
         sentry_sdk.get_global_scope().set_client(None)

@@ -3,6 +3,7 @@ import math
 import os
 import re
 from functools import wraps
+from contextlib import ExitStack
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -89,7 +90,8 @@ def initialize_monitoring(environ=None, *, transport=None):
         dsn=dsn,
         environment=env.get("SENTRY_ENVIRONMENT", "development"),
         release=env.get("SENTRY_RELEASE") or None,
-        traces_sample_rate=rate,
+        # Enforce the local budget even if an incoming header requests sampling.
+        traces_sampler=lambda sampling_context: rate,
         max_request_body_size="never",
         enable_logs=False,
         data_collection={
@@ -120,12 +122,27 @@ def monitor_render(function):
     def wrapped(job, *args, **kwargs):
         if not _enabled:
             return function(job, *args, **kwargs)
-        with sentry_sdk.isolation_scope() as scope:
+        stack = ExitStack()
+        try:
+            scope = stack.enter_context(sentry_sdk.isolation_scope())
             if isinstance(job, str) and re.fullmatch("[a-f0-9]{32}", job):
                 scope.set_tag("render.job_id", job)
             # A real render job, never a fabricated gen_ai or conversation span.
-            with sentry_sdk.start_transaction(name="render-job", op="task.render"):
-                return function(job, *args, **kwargs)
+            stack.enter_context(sentry_sdk.start_transaction(name="render-job", op="task.render"))
+        except Exception:
+            try:
+                stack.close()
+            except Exception:
+                pass
+            return function(job, *args, **kwargs)
+        try:
+            # Exactly one call: telemetry cleanup must never retry a render.
+            return function(job, *args, **kwargs)
+        finally:
+            try:
+                stack.close()
+            except Exception:
+                pass
     return wrapped
 
 
