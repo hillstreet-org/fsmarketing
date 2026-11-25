@@ -51,11 +51,12 @@ def test_one_initializer_with_explicit_privacy_defaults(monkeypatch):
     init.assert_called_once()
     options = init.call_args.kwargs
     assert options["traces_sample_rate"] == 0
-    assert options["send_default_pii"] is False
-    assert options["include_local_variables"] is False
+    assert options["data_collection"]["user_info"] is False
+    assert options["data_collection"]["stack_frame_variables"] is False
+    assert options["data_collection"]["http_bodies"] == []
     assert options["max_request_body_size"] == "never"
     assert options["enable_logs"] is False
-    assert options["data_collection"] == {"gen_ai": {"inputs": False, "outputs": False}}
+    assert options["data_collection"]["gen_ai"] == {"inputs": False, "outputs": False}
     assert options["auto_enabling_integrations"] is False
 
 
