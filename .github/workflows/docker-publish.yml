@@ -1,0 +1,78 @@
+name: Publish Docker Hub Image
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: dockerhub-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate Python and database adapter
+        run: |
+          python -m pip install -r requirements.txt pytest httpx
+          python -m compileall -q main.py storage.py
+          pytest -q tests/
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image and smoke test before publishing
+        run: |
+          docker build --tag open-affiliate:prepublish .
+          docker run --rm -d --name open-affiliate-smoke -p 8080:8080 -e APP_PASSWORD=ci-only-secret open-affiliate:prepublish
+          trap 'docker stop open-affiliate-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/health; then break; fi
+            sleep 2
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "401"
+          test "$(curl -s -u admin:ci-only-secret -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "200"
+      - name: Check registry credentials
+        id: credentials
+        shell: bash
+        run: |
+          if [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Docker Hub publish skipped: configure repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN"
+          fi
+      - name: Docker metadata
+        if: steps.credentials.outputs.configured == 'true'
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: docker.io/hillstreet/open-affiliate
+          tags: |
+            type=sha
+            type=ref,event=tag
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+      - name: Login to Docker Hub
+        if: steps.credentials.outputs.configured == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ env.DOCKERHUB_TOKEN }}
+      - name: Build and push image
+        if: steps.credentials.outputs.configured == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true

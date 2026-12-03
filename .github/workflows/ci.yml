@@ -53,6 +53,10 @@ jobs:
         run: |
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "401"
           test "$(curl -s -u admin:ci-only-secret -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = "200"
+      - name: End-to-end product-to-MP4 rendering test
+        run: |
+          python -m pip install Pillow httpx
+          python scripts/render_smoke.py
       - name: Container logs
         if: failure()
         run: docker logs open-affiliate-ci
