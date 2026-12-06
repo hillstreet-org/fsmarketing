@@ -14,3 +14,34 @@ data/
 !.env.example
 *.pem
 credentials.json
+
+# Installed by setup.mjs on each computer
+kit/
+node_modules/
+
+# The Windows app: downloaded portable Node and build output
+app/src-tauri/binaries/
+app/dist/
+
+# Private notes behind the public docs
+docs/private/
+
+# Your footage, renders, style, rules, and keys stay local
+.env
+inbox/*
+outbox/*
+my-sounds/*
+!inbox/.gitkeep
+!outbox/.gitkeep
+!my-sounds/.gitkeep
+my-style.md
+my-rules.md
+*.transcribe.mp3
+
+# Sync tools
+*.sync-conflict-*
+~syncthing~*
+.stfolder/
+.stversions/
+.DS_Store
+Thumbs.db
