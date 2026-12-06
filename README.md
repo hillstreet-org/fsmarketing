@@ -1,10 +1,10 @@
 # FSMarketing
 
-Merge of open-affiliate and open-video-editor repositories.
+Merge of open-affiliate, open-video-editor, and free247editor repositories.
 
 ## Overview
 
-FSMarketing is a unified platform combining affiliate short-form video rendering and personal AI video editing capabilities.
+FSMarketing is a unified platform combining affiliate short-form video rendering, personal AI video editing, and agent skill integration capabilities.
 
 ## Components
 
@@ -23,6 +23,14 @@ FSMarketing is a unified platform combining affiliate short-form video rendering
 - Supports vertical 9:16 for Reels/TikTok/Shorts and horizontal for YouTube
 - Cuts, captions, hooks, motion graphics, camera work, color, sound, and style learning
 
+### Free247Editor (skill)
+- Agent skill for free AI video editing via Claude Code, Codex, Cursor, Antigravity, and other agents
+- Single `.agents/skills/free247editor/SKILL.md` file shared across all agent platforms
+- One-prompt setup: paste setup text into any agent folder
+- Drop in a raw video and say **"edit this"** for captioned edits with motion graphics
+- Notes saved as rules in `my-rules.md` applied on every future edit
+- Supports vertical 9:16 (Reels/TikTok/Shorts) and horizontal (YouTube)
+
 ## Features
 
 ### Affiliate Rendering
@@ -34,15 +42,16 @@ FSMarketing is a unified platform combining affiliate short-form video rendering
 ### AI Video Editing
 - Natural language editing commands ("edit this")
 - Automatic captioning with word-by-word highlighting
-- Motion graphics and animated overlays
+- Motion graphics and animated overlays (HyperFrames + GSAP)
 - Camera zoom-ins and reframing
-- Color grading and sound bed generation
-- Style learning from user notes
+- Color grading (natural, warm, cool, B&W, orange and teal)
+- Sound effects and music bed from `my-sounds` folder
+- Style learning from user notes saved in `my-rules.md`
 
 ## Setup
 
 ### Prerequisites
-- AI coding agent (Claude Code, Codex, Cursor, Antigravity, etc.)
+- AI coding agent (Claude Code, Codex, Cursor, Antigravity, Gemini CLI, GitHub Copilot agent mode, Windsurf)
 - Node.js 22+, Git, FFmpeg, Chrome
 - Groq API key (for transcription) or local faster-whisper
 - About 1 GB of disk space
@@ -50,8 +59,23 @@ FSMarketing is a unified platform combining affiliate short-form video rendering
 ### Installation
 ```bash
 git clone https://github.com/hillstreet-org/fsmarketing.git
-# Then follow the skill setup in .agents/skills/free247editor/SKILL.md
 ```
+
+### One-prompt setup (for agent skills)
+Open your agent in any folder and paste:
+
+```text
+Set up free247editor for me. Clone https://github.com/hillstreet-org/fsmarketing.git into my
+Documents folder (install Git first if it is missing, after asking me). Then follow the
+"start" steps in its skill, .agents/skills/free247editor/SKILL.md: run node setup.mjs from
+that folder, install anything it reports missing after asking me, help me choose free
+transcription (a Groq key, which you get for me if you have browser tools such as Claude in
+Chrome, or local faster-whisper), open the test video, and walk me through style setup. When
+you finish, tell me the full path of the inbox folder and remind me to open my agent in the
+free247editor folder from now on.
+```
+
+From then on, open your agent in the `free247editor` folder so it finds the skill.
 
 ## Deployment
 
