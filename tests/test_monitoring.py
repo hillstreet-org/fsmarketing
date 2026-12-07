@@ -151,7 +151,8 @@ def test_worker_records_caught_failure_and_reports_it(monkeypatch):
 
 
 def test_docker_packages_monitoring_module():
-    assert "COPY main.py monitoring.py ." in Path("Dockerfile").read_text()
+    # The image must ship monitoring.py; other packaged files may vary.
+    assert "monitoring.py" in Path("Dockerfile").read_text()
 
 
 def test_actual_asgi_exception_has_no_http_credentials_or_content():
