@@ -33,7 +33,7 @@ def test_unset_dsn_does_not_initialize(monkeypatch):
 def test_wrong_destination_is_rejected_without_disclosure(dsn):
     with pytest.raises(ValueError) as error:
         monitoring.initialize_monitoring({"SENTRY_DSN": dsn})
-    assert str(error.value) == "SENTRY_DSN must target the authorized hillstreet/open-affiliate project"
+    assert str(error.value) == "SENTRY_DSN must target the authorized hillstreet/fsmarketing project"
     assert "must-not-appear" not in str(error.value)
 
 
@@ -84,7 +84,7 @@ def test_transaction_drops_sql_urls_and_arbitrary_span_data():
         "spans": [{"span_id": "a" * 16, "op": secret, "description": secret, "data": {"sql": secret}}],
     }, {})
     assert secret not in json.dumps(clean)
-    assert clean["transaction"] == "open-affiliate.request"
+    assert clean["transaction"] == "fsmarketing.request"
     assert clean["spans"][0]["description"] == "Operation details redacted"
 
 
@@ -129,7 +129,7 @@ def test_real_sdk_uses_only_memory_transport_and_isolates_job_tags(monkeypatch):
         assert len(events) == 2
         assert len(transactions) == 2
         assert {event["tags"]["render.job_id"] for event in events} == {"a" * 32, "b" * 32}
-        assert all(t["transaction"] == "open-affiliate.render" for t in transactions)
+        assert all(t["transaction"] == "fsmarketing.render" for t in transactions)
         assert "private-content-do-not-export" not in json.dumps(events + transactions)
         assert all("gen_ai.conversation.id" not in json.dumps(event) for event in events + transactions)
         assert "render.job_id" not in sentry_sdk.get_isolation_scope()._tags

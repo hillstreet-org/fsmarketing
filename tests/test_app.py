@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 os.environ["APP_PASSWORD"] = "test-only-password"
-os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="open-affiliate-test-")
+os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="fsmarketing-test-")
 import main
 
 client = TestClient(main.app)
@@ -23,7 +23,7 @@ def test_app_denies_wrong_password():
 def test_app_accepts_authorized_user():
     r=client.get("/",auth=("admin","test-only-password"))
     assert r.status_code == 200
-    assert "Open Affiliate" in r.text
+    assert "FSMarketing" in r.text
 
 def test_missing_render_is_not_available():
     r=client.get("/video/"+"a"*32+"/0",auth=("admin","test-only-password"))

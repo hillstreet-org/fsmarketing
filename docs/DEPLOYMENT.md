@@ -1,11 +1,11 @@
-# Open Affiliate — deployment and security
+# FSMarketing — deployment and security
 
 ## Service map
 
-- GitHub: `master-kanor/open-affiliate` — canonical private source and CI
+- GitHub: `hillstreet-org/fsmarketing` — canonical source and CI
 - Railway: `affiliate-video-factory` project / `affiliate-video-web` service — Python app and FFmpeg renderer
 - Railway volume: `/data` — SQLite, uploaded images and generated video
-- Docker Hub: `hillstreet/open-affiliate` — target image registry; creation/push blocked until authenticated write access and repository setup
+- Docker Hub: `hillstreetorg/fsmarketing:latest` — target image registry
 - Cloudflare Pages: target future static dashboard; the present FastAPI app **cannot** run on Pages
 - InsForge: proposed primary Postgres/Auth/Storage backend; not connected or migrated
 - Sentry: proposed server-side error capture; not yet configured

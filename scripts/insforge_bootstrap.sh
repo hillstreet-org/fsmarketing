@@ -48,7 +48,7 @@ if [[ "$INSFORGE_OPERATION" == "link" ]]; then
   fi
   npx --yes @insforge/cli link --project-id "$INSFORGE_PROJECT_ID" --org-id "$INSFORGE_ORG_ID" -y --json > /tmp/insforge-operation.json
 else
-  npx --yes @insforge/cli create --name open-affiliate --org-id "$INSFORGE_ORG_ID" --region "$INSFORGE_REGION" -y --json > /tmp/insforge-operation.json
+  npx --yes @insforge/cli create --name fsmarketing --org-id "$INSFORGE_ORG_ID" --region "$INSFORGE_REGION" -y --json > /tmp/insforge-operation.json
 fi
 
 npx --yes @insforge/cli current --json > /tmp/insforge-current.json

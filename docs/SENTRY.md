@@ -7,7 +7,7 @@ This repository is a FastAPI/SQLite/FFmpeg/eSpeak renderer. It does not call an 
 - One pinned Python SDK (2.77.0), initialized before FastAPI construction.
 - Explicit FastAPI/Starlette/threading integrations; automatic unrelated integrations disabled.
 - Empty SENTRY_DSN means no initialization or exports. Default trace sample rate is zero.
-- Destination guard accepts only the supplied hillstreet/open-affiliate project and ingest host. Never copy this project's DSN into open-connect/open-system/Affidavit.
+- Destination guard accepts only the supplied hillstreet/fsmarketing project and ingest host. Never copy this project's DSN into open-connect/open-system/Affidavit.
 - Per-render isolated scopes and ordinary job transactions; only opaque UUID job IDs are tagged. Caught worker failures are reported without changing SQLite failure handling.
 - Sensitive collection is explicitly disabled: user identity, headers, cookies, query values, HTTP bodies, locals/source context and AI inputs/outputs. Logs disabled. Allowlisted before-send callbacks remove request data, breadcrumbs, extra data, raw exception values, subprocess arguments/stderr, span descriptions/data and uploaded-product/media content. Diagnostic error types/locations remain; full error strings are deliberately unavailable.
 

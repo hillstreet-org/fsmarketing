@@ -51,7 +51,7 @@ table_rows=find_rows(raw_tables,["table_name"])
 columns=find_rows(raw_columns,["table_name","column_name","data_type","udt_name"])
 found=sorted({r["table_name"] for r in table_rows if r["table_name"] in expected})
 missing=sorted(expected-set(found))
-report={"project":"open-affiliate","project_id":"0720eca9-bdbc-467b-9519-e0e5070d669a",
+report={"project":"fsmarketing","project_id":"0720eca9-bdbc-467b-9519-e0e5070d669a",
         "operation":os.environ.get("INSFORGE_BACKEND_OPERATION","unknown"),
         "expected_tables":len(expected),"found_tables":found,"missing_tables":missing,
         "column_types":[x for x in columns if x.get("table_name") in expected],

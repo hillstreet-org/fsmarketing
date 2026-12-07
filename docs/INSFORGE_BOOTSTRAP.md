@@ -1,8 +1,8 @@
-# Open Affiliate — InsForge backend setup
+# FSMarketing — InsForge backend setup
 
 ## Verified repository state
 
-GitHub: `master-kanor/open-affiliate` (private).
+GitHub: `hillstreet-org/fsmarketing`.
 The actual Railway production service currently uses the GitHub source, SQLite metadata, and persistent `/data` storage.
 The InsForge PostgreSQL adapter and `insforge/schema.sql` are currently in feature PR #1, not verified in production.
 
@@ -14,7 +14,7 @@ The manual GitHub Actions workflow `.github/workflows/insforge-bootstrap.yml` ex
 
 1. Open GitHub repository **Settings → Secrets and variables → Actions → New repository secret**. Configure `INSFORGE_USER_API_KEY` from an unexposed, rotated user key using GitHub's secure form.
 2. Open **Actions → InsForge Backend Bootstrap (manual) → Run workflow**, select `inspect`. Download the sanitized `insforge-bootstrap-report` artifact and identify the appropriate existing organization and projects.
-3. If an Open Affiliate backend already exists, run `link` with its exact organization and project IDs. Otherwise run `create`, choose the organization ID, and select `ap-southeast` if it is available for the target workload.
+3. If an FSMarketing backend already exists, run `link` with its exact organization and project IDs. Otherwise run `create`, choose the organization ID, and select `ap-southeast` if it is available for the target workload.
 4. Download the generated `AGENTS.md` artifact. Read the instructions and generated agent skill paths before running any migrations.
 5. The workflow never adds the private InsForge project binding to Git or prints secrets. Creating a project does not automatically migrate existing SQLite data.
 

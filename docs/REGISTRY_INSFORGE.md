@@ -1,11 +1,11 @@
-# Open Affiliate: Docker Hub → Railway → InsForge
+# FSMarketing: Docker Hub → Railway → InsForge
 
 ## Actual infrastructure at 2026-11-17
 
-- Source: private `master-kanor/open-affiliate` (GitHub)
+- Source: `hillstreet-org/fsmarketing` (GitHub)
 - Railway: project `0fab8756-fa2a-4c9b-8124-3c2ae4a3c24a`, service `de49c808-0f29-4fb1-bd10-77e12c926ca4`
 - Railway currently deploys from GitHub `main` and retains a 1 GB persistent volume at `/data`.
-- Intended Docker Hub image: `docker.io/hillstreet/open-affiliate` (registry creation blocked by connector's incorrect token authentication).
+- Intended Docker Hub image: `docker.io/hillstreetorg/fsmarketing:latest`
 - InsForge project **created and linked**: project ID `0720eca9-bdbc-467b-9519-e0e5070d669a` in the existing HillStreet organization, backend `https://m7cn8n88.ap-southeast.insforge.app`.
 - Database migration succeeded via [GitHub Actions run #44059251118](https://github.com/master-kanor/open-affiliate/actions/runs/44059251118), verifying all ten application tables. Railway is **not yet connected** to InsForge.
 
@@ -14,7 +14,7 @@
 The `docker-publish.yml` workflow validates tests and smoke-tests the container before publishing. On main, it tags `latest` and a short commit SHA. On semantic version tags, it additionally tags that release version.
 
 GitHub repository secrets required:
-- `DOCKERHUB_USERNAME`: authorized account with write permission to `hillstreet/open-affiliate`
+- `DOCKERHUB_USERNAME`: authorized account with write permission to `hillstreetorg/fsmarketing`
 - `DOCKERHUB_TOKEN`: least-privilege Docker Hub personal or organization access token with repository push permission
 
 If either secret is absent, **building and smoke testing still run**, but publishing is skipped with a GitHub Actions notice. Store secrets in GitHub Actions Secrets / approved credential vault, not in this repository.

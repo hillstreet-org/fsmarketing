@@ -8,7 +8,7 @@ FSMarketing is a unified platform combining affiliate short-form video rendering
 
 ## Components
 
-### Open Affiliate (legacy)
+### FSMarketing Renderer (legacy)
 - Self-hosted affiliate short-form video rendering and production application
 - Authenticated product image intake with product description and disclosures
 - FFmpeg 720×1280 videos, three variations, locally rendered narration

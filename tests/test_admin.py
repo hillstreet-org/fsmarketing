@@ -1,18 +1,18 @@
 import os
 import tempfile
 os.environ.setdefault('APP_PASSWORD', 'test-only-password')
-os.environ.setdefault('DATA_DIR', tempfile.mkdtemp(prefix='open-affiliate-ci-'))
+os.environ.setdefault('DATA_DIR', tempfile.mkdtemp(prefix='fsmarketing-ci-'))
 from fastapi.testclient import TestClient
 import main
 
 client = TestClient(main.app)
 AUTH=("admin",os.environ.get("APP_PASSWORD","test-only-password"))
-HEADERS={"X-Open-Affiliate-Request":"1"}
+HEADERS={"X-FSMarketing-Request":"1"}
 
 def test_dashboard_served_as_html():
     resp=client.get("/",auth=AUTH)
     assert resp.status_code==200
-    assert "Open Affiliate" in resp.text
+    assert "FSMarketing" in resp.text
     assert "sidebar" in resp.text.lower()
     assert "resize" in resp.text.lower()
 
@@ -22,7 +22,7 @@ def test_profile_requires_login():
 def test_profile_read_update():
     current=client.get("/api/profile",auth=AUTH)
     assert current.status_code==200
-    updated=client.patch("/api/profile",json={"display_name":"Studio Owner","brand_name":"Open Affiliate"},headers=HEADERS,auth=AUTH)
+    updated=client.patch("/api/profile",json={"display_name":"Studio Owner","brand_name":"FSMarketing"},headers=HEADERS,auth=AUTH)
     assert updated.status_code==200
     assert updated.json()["display_name"]=="Studio Owner"
     assert client.get("/api/profile",auth=AUTH).json()["display_name"]=="Studio Owner"

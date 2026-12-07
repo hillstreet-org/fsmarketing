@@ -51,7 +51,7 @@ def scrub_event(event, hint):
 def scrub_transaction(event, hint):
     safe = scrub_event(event, hint)
     safe.update({key: event[key] for key in ("type", "start_timestamp") if key in event})
-    safe["transaction"] = "open-affiliate.render" if event.get("transaction") == "render-job" else "open-affiliate.request"
+    safe["transaction"] = "fsmarketing.render" if event.get("transaction") == "render-job" else "fsmarketing.request"
     safe["transaction_info"] = {"source": "custom"}
     safe["spans"] = []
     for span in event.get("spans", []):
@@ -77,7 +77,7 @@ def initialize_monitoring(environ=None, *, transport=None):
     except ValueError:
         valid = False
     if not valid:
-        raise ValueError("SENTRY_DSN must target the authorized hillstreet/open-affiliate project")
+        raise ValueError("SENTRY_DSN must target the authorized hillstreet/fsmarketing project")
     try:
         rate = float(env.get("SENTRY_TRACES_SAMPLE_RATE", "0"))
         if not math.isfinite(rate) or not 0 <= rate <= 1:

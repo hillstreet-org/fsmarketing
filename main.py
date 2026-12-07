@@ -13,7 +13,7 @@ ROOT=Path(os.environ.get("DATA_DIR","/data"))
 ROOT.mkdir(parents=True,exist_ok=True)
 DB=ROOT/"factory.sqlite3"
 FONT="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-app=FastAPI(title="Open Affiliate",docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title="FSMarketing",docs_url=None,redoc_url=None,openapi_url=None)
 security=HTTPBasic()
 render_lock=threading.Lock()
 
@@ -39,7 +39,7 @@ def health():
 
 @app.get("/",response_class=HTMLResponse)
 def home(_=Depends(authorize)):
-    """Serve the responsive Open Affiliate control-plane dashboard."""
+    """Serve the responsive FSMarketing control-plane dashboard."""
     return FileResponse(Path(__file__).with_name("studio.html"), media_type="text/html")
 
 

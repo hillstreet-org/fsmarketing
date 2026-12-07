@@ -1,4 +1,4 @@
-"""Authenticated Open Affiliate control-plane endpoints.
+"""Authenticated FSMarketing control-plane endpoints.
 Persistent settings + hashed scoped API tokens + safe outbound MCP registry.
 The remote MCP registry stores public HTTPS endpoint metadata only, NEVER secrets.
 """
@@ -65,7 +65,7 @@ def safe_mcp_url(url: str) -> bool:
         return False
 
 def write_guard(req: Request):
-    if req.headers.get("X-Open-Affiliate-Request")!="1":
+    if req.headers.get("X-FSMarketing-Request")!="1":
         raise HTTPException(403,"Authenticated state change requires request header")
     if req.headers.get("sec-fetch-site")=="cross-site":
         raise HTTPException(403,"Cross-site mutation rejected")
@@ -95,7 +95,7 @@ def install(app, connect, authorize):
             rows=c.execute("SELECT key,value FROM studio_settings").fetchall()
         settings={x["key"]:x["value"] for x in rows}
         return {"display_name":settings.get("display_name","Workspace Owner"),
-                "brand_name":settings.get("brand_name","Open Affiliate"),
+                "brand_name":settings.get("brand_name","FSMarketing"),
                 "role":"Administrator","theme":"dark"}
 
     @app.get("/api/profile")
@@ -246,19 +246,19 @@ def install(app, connect, authorize):
         if method=="initialize":
             return {"jsonrpc":"2.0","id":rpc_id,"result":{
                 "protocolVersion":"2025-03-26","capabilities":{"tools":{}},
-                "serverInfo":{"name":"open-affiliate","version":"0.1.0"}}}
+                "serverInfo":{"name":"fsmarketing","version":"0.1.0"}}}
         if method=="ping":
             return {"jsonrpc":"2.0","id":rpc_id,"result":{}}
         if method=="tools/list":
             result={"tools":[
-                {"name":"health","description":"Get Open Affiliate service health.","inputSchema":{"type":"object","properties":{}}},
+                {"name":"health","description":"Get FSMarketing service health.","inputSchema":{"type":"object","properties":{}}},
                 {"name":"recent_jobs","description":"List recent video jobs, read only.","inputSchema":{"type":"object","properties":{}}}
             ]}
         elif method=="tools/call":
             params=body.get("params") or {}
             name=params.get("name")
             if name=="health":
-                result={"content":[{"type":"text","text":json.dumps({"status":"ok","service":"open-affiliate"})}]}
+                result={"content":[{"type":"text","text":json.dumps({"status":"ok","service":"fsmarketing"})}]}
             elif name=="recent_jobs":
                 with connect() as c:
                     rows=c.execute("SELECT id,name,status,created FROM jobs ORDER BY created DESC LIMIT 10").fetchall()
