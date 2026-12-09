@@ -10,7 +10,7 @@ AUTH=("admin",os.environ.get("APP_PASSWORD","test-only-password"))
 HEADERS={"X-FSMarketing-Request":"1"}
 
 def test_dashboard_served_as_html():
-    resp=client.get("/",auth=AUTH)
+    resp=client.get("/studio",auth=AUTH)
     assert resp.status_code==200
     assert "FSMarketing" in resp.text
     assert "sidebar" in resp.text.lower()

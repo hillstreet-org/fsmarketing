@@ -77,6 +77,14 @@ free247editor folder from now on.
 
 From then on, open your agent in the `free247editor` folder so it finds the skill.
 
+## Authentication
+
+- Customer portal: https://fsmarketing.pro with Clerk sign-in, sign-up, organizations, membership, invitations, and organization roles (`org:admin`, `org:member`).
+- Owner/admin portal: https://admin.fsmarketing.pro; platform access uses verified Clerk `public_metadata.role` `owner` or `admin`, with organization administration through `org:admin`.
+- Existing HTTP Basic authentication (`APP_PASSWORD`, `APP_USER`, default user `admin`) remains supported as an additive fallback. `/studio`, FSMarketing rendering APIs, and admin APIs accept either verified Clerk admins or valid Basic credentials; `/mcp` retains scoped FSMarketing tokens.
+- Configure matching Clerk development or production keys. FSMarketing needs `CLERK_SECRET_KEY`; the separate portals need `VITE_CLERK_PUBLISHABLE_KEY`. Set `CLERK_AUTHORIZED_PARTIES` to the customer, admin, portal, and accounts origins. `CUSTOMER_PORTAL_URL` points to the rendered customer app proxied at `https://fsmarketing.pro`.
+- State-changing Basic/Clerk admin requests retain the `X-FSMarketing-Request` CSRF header and same-origin checks.
+
 ## Deployment
 
 - Source: https://github.com/hillstreet-org/fsmarketing

@@ -1,9 +1,11 @@
-import os, io, re, uuid, html, json, time, secrets, subprocess, threading
+import os, io, re, uuid, html, json, time, subprocess, threading
 from pathlib import Path
-from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException
+
+import httpx
+from fastapi import FastAPI, UploadFile, File, Form, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse, FileResponse, JSONResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from PIL import Image, ImageOps, UnidentifiedImageError
+from clerk_auth import authorize
 from monitoring import initialize_monitoring, monitor_render, capture_render_failure
 from storage import connect as db_connect, initialize
 
@@ -14,7 +16,6 @@ ROOT.mkdir(parents=True,exist_ok=True)
 DB=ROOT/"factory.sqlite3"
 FONT="/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 app=FastAPI(title="FSMarketing",docs_url=None,redoc_url=None,openapi_url=None)
-security=HTTPBasic()
 render_lock=threading.Lock()
 
 def connect():
@@ -25,22 +26,66 @@ def init():
 
 init()
 
-def authorize(credentials:HTTPBasicCredentials=Depends(security)):
-    pw=os.getenv("APP_PASSWORD","")
-    username=os.getenv("APP_USER","admin")
-    if not pw or not(secrets.compare_digest(credentials.username.encode(),username.encode()) and
-                     secrets.compare_digest(credentials.password.encode(),pw.encode())):
-        raise HTTPException(status_code=401,detail="Authentication required",headers={"WWW-Authenticate":"Basic"})
-    return True
-
 @app.get("/health")
 def health():
     return {"status":"ok","renderer":"ffmpeg","password_configured":bool(os.getenv("APP_PASSWORD"))}
 
+async def _proxy_customer_portal(
+    req: Request,
+    path: str,
+    client: httpx.AsyncClient | None = None,
+) -> Response:
+    """Proxy the separate Clerk customer app without changing its public URL."""
+    upstream_base = os.getenv("CUSTOMER_PORTAL_URL", "https://portal.fsmarketing.pro").rstrip("/")
+    upstream_path = path if path.startswith("/") else "/" + path
+    if ".." in upstream_path.split("/"):
+        raise HTTPException(404)
+    upstream_url = upstream_base + upstream_path
+    if req.url.query:
+        upstream_url += "?" + req.url.query
+    forwarded_headers = {
+        name: value
+        for name in ("accept", "accept-language", "user-agent")
+        if (value := req.headers.get(name))
+    }
+
+    try:
+        if client is None:
+            async with httpx.AsyncClient(timeout=15, follow_redirects=True) as upstream_client:
+                upstream = await upstream_client.get(upstream_url, headers=forwarded_headers)
+        else:
+            upstream = await client.get(upstream_url, headers=forwarded_headers, follow_redirects=True)
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Customer portal temporarily unavailable") from exc
+
+    content_type = upstream.headers.get("content-type", "text/html; charset=utf-8")
+    media_type = content_type.split(";", 1)[0].strip() or "text/html"
+    response = Response(content=upstream.content, status_code=upstream.status_code, media_type=media_type)
+    response.headers["content-type"] = content_type
+    if cache_control := upstream.headers.get("cache-control"):
+        response.headers["cache-control"] = cache_control
+    return response
+
+
 @app.get("/",response_class=HTMLResponse)
-def home():
-    """Send the bare domain to the Clerk-protected customer portal."""
-    return RedirectResponse("https://portal.fsmarketing.pro/", status_code=302)
+async def home(req: Request):
+    """Serve the Clerk-protected customer portal at the bare domain."""
+    return await _proxy_customer_portal(req, "/")
+
+
+@app.get("/sign-in",response_class=HTMLResponse)
+async def customer_sign_in(req: Request):
+    return await _proxy_customer_portal(req, "/sign-in")
+
+
+@app.get("/sign-up",response_class=HTMLResponse)
+async def customer_sign_up(req: Request):
+    return await _proxy_customer_portal(req, "/sign-up")
+
+
+@app.get("/assets/{asset_path:path}")
+async def customer_asset(req: Request, asset_path: str):
+    return await _proxy_customer_portal(req, "/assets/" + asset_path)
 
 
 @app.get("/studio",response_class=HTMLResponse)
@@ -135,7 +180,7 @@ async def create(name:str=Form(...),features:str=Form(...),cta:str=Form(...),
     with connect() as c:
         c.execute("INSERT INTO jobs(id,name,status,created) VALUES(?,?,?,?)",(job,name,"queued",int(time.time())))
     threading.Thread(target=worker,args=(job,name,points,cta,disclosure,assets),daemon=True).start()
-    return RedirectResponse("/",status_code=303)
+    return RedirectResponse("/studio",status_code=303)
 
 @app.get("/video/{job}/{index}")
 def video(job:str,index:int,_=Depends(authorize)):
