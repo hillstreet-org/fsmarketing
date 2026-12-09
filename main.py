@@ -38,7 +38,13 @@ def health():
     return {"status":"ok","renderer":"ffmpeg","password_configured":bool(os.getenv("APP_PASSWORD"))}
 
 @app.get("/",response_class=HTMLResponse)
-def home(_=Depends(authorize)):
+def home():
+    """Send the bare domain to the Clerk-protected customer portal."""
+    return RedirectResponse("https://portal.fsmarketing.pro/", status_code=302)
+
+
+@app.get("/studio",response_class=HTMLResponse)
+def studio(_=Depends(authorize)):
     """Serve the responsive FSMarketing control-plane dashboard."""
     return FileResponse(Path(__file__).with_name("studio.html"), media_type="text/html")
 
