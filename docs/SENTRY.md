@@ -11,11 +11,13 @@ This repository is a FastAPI/SQLite/FFmpeg/eSpeak renderer. It does not call an 
 - Per-render isolated scopes and ordinary job transactions; only opaque UUID job IDs are tagged. Caught worker failures are reported without changing SQLite failure handling.
 - Sensitive collection is explicitly disabled: user identity, headers, cookies, query values, HTTP bodies, locals/source context and AI inputs/outputs. Logs disabled. Allowlisted before-send callbacks remove request data, breadcrumbs, extra data, raw exception values, subprocess arguments/stderr, span descriptions/data and uploaded-product/media content. Diagnostic error types/locations remain; full error strings are deliberately unavailable.
 
-## Activation remains gated
+## Runtime configuration
 
-Do not merge/deploy solely to enable telemetry. After authorized review and verification of included Sentry quota, use the existing Railway secret-management flow to set the user-supplied DSN. Choose SENTRY_ENVIRONMENT and SENTRY_RELEASE and explicitly choose SENTRY_TRACES_SAMPLE_RATE between 0 and 1. No Railway/Cloudflare account, secret, permission, DSN, production deployment, billing or quota settings are changed by this PR.
-
-The CLI was installed in the execution sandbox; this is not installation on a user's workstation or a permanently running agent. Sentry rejected the latest one-time handoff as expired. A fresh handoff prompt is required to finish sign-in. No handoff/auth token is committed here. No live ingestion or production validation was performed.
+- Sentry project: `hillstreet/fsmarketing` (Python), created 2026-12-12.
+- Project ID: `4512586884120576`; ingest host: `o4512041160015872.ingest.us.sentry.io`.
+- The production Railway `web` service stores the DSN in `SENTRY_DSN`; never commit or print it.
+- Keep `SENTRY_TRACES_SAMPLE_RATE=0` unless an explicit sampling budget is approved. Use `SENTRY_ENVIRONMENT=production` and a release identifier for deployments.
+- After rollout, verify the service health endpoint and use one controlled synthetic event to confirm ingestion. Do not send real customer data.
 
 ## Agent Tracing and Conversations prerequisite
 
