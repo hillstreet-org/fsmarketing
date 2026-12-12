@@ -12,7 +12,7 @@ from sentry_sdk.integrations.fastapi import FastApiIntegration
 from sentry_sdk.integrations.starlette import StarletteIntegration
 from sentry_sdk.integrations.threading import ThreadingIntegration
 
-PROJECT_ID = "4512446039195648"
+PROJECT_ID = "4512586884120576"
 INGEST_HOST = "o4512041160015872.ingest.us.sentry.io"
 _enabled = False
 

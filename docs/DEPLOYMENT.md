@@ -8,7 +8,7 @@
 - Docker Hub: `hillstreetorg/fsmarketing:latest` — target image registry
 - Cloudflare Pages: target future static dashboard; the present FastAPI app **cannot** run on Pages
 - InsForge: proposed primary Postgres/Auth/Storage backend; not connected or migrated
-- Sentry: proposed server-side error capture; not yet configured
+- Sentry: `hillstreet/fsmarketing` Python project; production DSN is held in Railway `web` service environment; sensitive request data remains disabled and tracing defaults to zero.
 - Linear: proposed issue workflow; not yet linked
 - Databricks: optional analytics only; not necessary for video rendering
 
