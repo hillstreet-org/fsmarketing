@@ -26,7 +26,7 @@ def test_unset_dsn_does_not_initialize(monkeypatch):
 
 
 @pytest.mark.parametrize("dsn", [
-    "not-a-dsn", "https://a@example.com/4512446039195648",
+    "not-a-dsn", "https://a@example.com/" + monitoring.PROJECT_ID,
     DSN.replace(monitoring.PROJECT_ID, "1"),
     DSN + "?secret=must-not-appear", DSN + "#secret", DSN.replace("https:", "http:"),
 ])
