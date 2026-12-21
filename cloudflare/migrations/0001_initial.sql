@@ -82,3 +82,5 @@ CREATE TABLE IF NOT EXISTS audit_events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_org_created ON audit_events(organization_id, created_at DESC);
+
+INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES ('0001_initial', unixepoch());
