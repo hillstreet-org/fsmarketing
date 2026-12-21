@@ -8,6 +8,7 @@ interface Env {
   CLERK_JWKS_URL?: string;
   CLERK_SECRET_KEY?: string;
   CLERK_AUTHORIZED_PARTIES?: string;
+  DEFAULT_ORGANIZATION_ID?: string;
   APP_ENV?: string;
 }
 
@@ -20,17 +21,22 @@ interface Identity {
 const json = (data: unknown, status = 200): Response =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
-function authorizedAdmin(payload: JWTPayload, publicMetadata: Record<string, unknown>): Identity | null {
+function authorizedAdmin(
+  payload: JWTPayload,
+  publicMetadata: Record<string, unknown>,
+  defaultOrganizationId?: string,
+): Identity | null {
   const userId = typeof payload.sub === "string" ? payload.sub : "";
-  const orgId = typeof payload.org_id === "string" ? payload.org_id : "";
   const orgRole = typeof payload.org_role === "string" ? payload.org_role : "";
   const permissions = Array.isArray(payload.org_permissions) ? payload.org_permissions : [];
   const platformRole = typeof publicMetadata.role === "string" ? publicMetadata.role.toLowerCase() : "";
-  const isAdmin = ["owner", "admin"].includes(platformRole)
-    || orgRole === "org:admin"
+  const isPlatformAdmin = ["owner", "admin"].includes(platformRole);
+  const isOrgAdmin = orgRole === "org:admin"
     || permissions.some((p) => ["org:sys_memberships:manage", "org:sys_profile:manage"].includes(String(p)));
-  if (!userId || !orgId || !isAdmin) return null;
-  return { userId, organizationId: orgId, role: platformRole || orgRole || "admin" };
+  const claimOrganizationId = typeof payload.org_id === "string" ? payload.org_id : "";
+  const organizationId = claimOrganizationId || (isPlatformAdmin ? defaultOrganizationId || "" : "");
+  if (!userId || !organizationId || (!isPlatformAdmin && !isOrgAdmin)) return null;
+  return { userId, organizationId, role: platformRole || orgRole || "admin" };
 }
 
 async function authenticate(request: Request, env: Env): Promise<Identity | null> {
@@ -52,7 +58,7 @@ async function authenticate(request: Request, env: Env): Promise<Identity | null
     const metadata = user.public_metadata && typeof user.public_metadata === "object" && !Array.isArray(user.public_metadata)
       ? user.public_metadata as Record<string, unknown>
       : {};
-    return authorizedAdmin(payload, metadata);
+    return authorizedAdmin(payload, metadata, env.DEFAULT_ORGANIZATION_ID);
   } catch {
     return null;
   }
