@@ -6,6 +6,7 @@ interface Env {
   JOB_QUEUE: Queue;
   CLERK_ISSUER?: string;
   CLERK_JWKS_URL?: string;
+  CLERK_SECRET_KEY?: string;
   CLERK_AUTHORIZED_PARTIES?: string;
   APP_ENV?: string;
 }
@@ -19,15 +20,12 @@ interface Identity {
 const json = (data: unknown, status = 200): Response =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
-function authorizedAdmin(payload: JWTPayload): Identity | null {
+function authorizedAdmin(payload: JWTPayload, publicMetadata: Record<string, unknown>): Identity | null {
   const userId = typeof payload.sub === "string" ? payload.sub : "";
   const orgId = typeof payload.org_id === "string" ? payload.org_id : "";
   const orgRole = typeof payload.org_role === "string" ? payload.org_role : "";
   const permissions = Array.isArray(payload.org_permissions) ? payload.org_permissions : [];
-  const metadata = payload.public_metadata && typeof payload.public_metadata === "object"
-    ? payload.public_metadata as Record<string, unknown>
-    : {};
-  const platformRole = typeof metadata.role === "string" ? metadata.role.toLowerCase() : "";
+  const platformRole = typeof publicMetadata.role === "string" ? publicMetadata.role.toLowerCase() : "";
   const isAdmin = ["owner", "admin"].includes(platformRole)
     || orgRole === "org:admin"
     || permissions.some((p) => ["org:sys_memberships:manage", "org:sys_profile:manage"].includes(String(p)));
@@ -37,14 +35,24 @@ function authorizedAdmin(payload: JWTPayload): Identity | null {
 
 async function authenticate(request: Request, env: Env): Promise<Identity | null> {
   const token = request.headers.get("Authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
-  if (!token || !env.CLERK_ISSUER || !env.CLERK_JWKS_URL) return null;
+  if (!token || !env.CLERK_ISSUER || !env.CLERK_JWKS_URL || !env.CLERK_SECRET_KEY) return null;
   try {
     const issuer = env.CLERK_ISSUER.replace(/\/$/, "");
     const jwks = createRemoteJWKSet(new URL(env.CLERK_JWKS_URL));
     const allowed = (env.CLERK_AUTHORIZED_PARTIES || "").split(",").map((x) => x.trim()).filter(Boolean);
+    if (!allowed.length) return null;
     const { payload } = await jwtVerify(token, jwks, { issuer });
-    if (allowed.length && typeof payload.azp === "string" && !allowed.includes(payload.azp)) return null;
-    return authorizedAdmin(payload);
+    if (typeof payload.azp !== "string" || !allowed.includes(payload.azp)) return null;
+    if (typeof payload.sub !== "string" || !payload.sub) return null;
+    const userResponse = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(payload.sub)}`, {
+      headers: { Authorization: `Bearer ${env.CLERK_SECRET_KEY}`, Accept: "application/json" },
+    });
+    if (!userResponse.ok) return null;
+    const user = await userResponse.json() as { public_metadata?: unknown };
+    const metadata = user.public_metadata && typeof user.public_metadata === "object" && !Array.isArray(user.public_metadata)
+      ? user.public_metadata as Record<string, unknown>
+      : {};
+    return authorizedAdmin(payload, metadata);
   } catch {
     return null;
   }
