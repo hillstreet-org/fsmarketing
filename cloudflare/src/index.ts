@@ -10,6 +10,8 @@ interface Env {
   CLERK_AUTHORIZED_PARTIES?: string;
   DEFAULT_ORGANIZATION_ID?: string;
   R2_STORAGE_ENABLED?: string;
+  OPEN_CONNECT_BASE_URL?: string;
+  OPEN_CONNECT_API_KEY?: string;
   APP_ENV?: string;
 }
 
@@ -17,6 +19,40 @@ interface Identity {
   userId: string;
   organizationId: string;
   role: string;
+}
+
+const OPEN_CONNECT_MODELS = new Set([
+  "open-connect/auto",
+  "open-connect/fast",
+  "open-connect/balanced",
+  "open-connect/reasoning",
+  "open-connect/coding",
+  "open-connect/vision",
+]);
+
+export function normalizeOpenConnectRequest(value: unknown): {
+  model: string;
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>;
+  max_tokens: number;
+} | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const body = value as Record<string, unknown>;
+  const model = typeof body.model === "string" && body.model.trim()
+    ? body.model.trim()
+    : "open-connect/auto";
+  if (!OPEN_CONNECT_MODELS.has(model)) return null;
+  if (!Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 20) return null;
+  const messages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [];
+  for (const item of body.messages) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const message = item as Record<string, unknown>;
+    if (message.role !== "system" && message.role !== "user" && message.role !== "assistant") return null;
+    if (typeof message.content !== "string" || message.content.length < 1 || message.content.length > 4000) return null;
+    messages.push({ role: message.role, content: message.content });
+  }
+  const maxTokens = body.max_tokens === undefined ? 512 : body.max_tokens;
+  if (typeof maxTokens !== "number" || !Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 2048) return null;
+  return { model, messages, max_tokens: maxTokens };
 }
 
 const json = (data: unknown, status = 200): Response =>
@@ -75,6 +111,43 @@ export default {
     if (!url.pathname.startsWith("/api/v1/")) return json({ error: "not_found" }, 404);
     const identity = await authenticate(request, env);
     if (!identity) return json({ error: "unauthorized" }, 401);
+
+    if (request.method === "POST" && url.pathname === "/api/v1/ai/chat") {
+      const normalized = await request.json().then(normalizeOpenConnectRequest).catch(() => null);
+      if (!normalized) return json({ error: "invalid_or_disallowed_model_request" }, 422);
+      if (!env.OPEN_CONNECT_API_KEY) return json({ error: "open_connect_not_configured" }, 503);
+      const base = (env.OPEN_CONNECT_BASE_URL || "https://open-connect.site/v1").replace(/\\/+$/, "");
+      let endpoint: URL;
+      try {
+        endpoint = new URL(base);
+        if (endpoint.protocol !== "https:" || endpoint.hostname !== "open-connect.site" || endpoint.pathname !== "/v1") {
+          return json({ error: "open_connect_endpoint_not_allowed" }, 503);
+        }
+      } catch {
+        return json({ error: "open_connect_endpoint_not_allowed" }, 503);
+      }
+      try {
+        const upstream = await fetch(new URL("/v1/chat/completions", endpoint.origin), {
+          method: "POST",
+          headers: { Authorization: `Bearer ${env.OPEN_CONNECT_API_KEY}`, "Content-Type": "application/json" },
+          body: JSON.stringify(normalized),
+          signal: AbortSignal.timeout(30_000),
+          redirect: "manual"
+        });
+        const payload = await upstream.json().catch(() => null);
+        if (!upstream.ok) {
+          const upstreamCode = payload && typeof payload === "object"
+            ? (payload as { error?: { code?: unknown } }).error?.code
+            : undefined;
+          const code = typeof upstreamCode === "string" ? upstreamCode : "open_connect_upstream_error";
+          const status = [400, 401, 403, 429].includes(upstream.status) ? upstream.status : 502;
+          return json({ error: code }, status);
+        }
+        return json(payload);
+      } catch {
+        return json({ error: "open_connect_unavailable" }, 502);
+      }
+    }
 
     if (request.method === "GET" && url.pathname === "/api/v1/products") {
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 25), 1), 100);
