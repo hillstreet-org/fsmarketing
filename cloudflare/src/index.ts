@@ -116,7 +116,8 @@ export default {
       const normalized = await request.json().then(normalizeOpenConnectRequest).catch(() => null);
       if (!normalized) return json({ error: "invalid_or_disallowed_model_request" }, 422);
       if (!env.OPEN_CONNECT_API_KEY) return json({ error: "open_connect_not_configured" }, 503);
-      const base = (env.OPEN_CONNECT_BASE_URL || "https://open-connect.site/v1").replace(/\\/+$/, "");
+      let base = env.OPEN_CONNECT_BASE_URL || "https://open-connect.site/v1";
+      while (base.endsWith("/")) base = base.slice(0, -1);
       let endpoint: URL;
       try {
         endpoint = new URL(base);
