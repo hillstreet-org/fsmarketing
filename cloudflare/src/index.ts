@@ -117,9 +117,12 @@ export default {
       return json({ product: { id, title, review_state: "needs_review" }, idempotent_replay: false }, 201);
     }
 
-    const productReview = url.pathname.match(/^\\/api\\/v1\\/products\\/([^/]+)\\/review$/);
-    if (request.method === "POST" && productReview) {
-      const productId = productReview[1];
+    const productReviewPrefix = "/api/v1/products/";
+    const productReviewSuffix = "/review";
+    const isProductReview = url.pathname.startsWith(productReviewPrefix) && url.pathname.endsWith(productReviewSuffix);
+    if (request.method === "POST" && isProductReview) {
+      const productId = url.pathname.slice(productReviewPrefix.length, -productReviewSuffix.length);
+      if (!/^[0-9a-f-]{36}$/i.test(productId)) return json({ error: "product_not_found" }, 404);
       let body: { decision?: unknown };
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "invalid_json" }, 400); }
@@ -209,8 +212,11 @@ export default {
       const extensionByType: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4" };
       const extension = extensionByType[contentType];
       if (!extension) return json({ error: "unsupported_media_type" }, 415);
+      const maxBytes = 25 * 1024 * 1024;
+      const declaredLength = Number(request.headers.get("content-length") || 0);
+      if (declaredLength > maxBytes) return json({ error: "asset_size_limit", max_bytes: maxBytes }, 413);
       const bytes = await request.arrayBuffer();
-      if (bytes.byteLength < 1 || bytes.byteLength > 25 * 1024 * 1024) return json({ error: "asset_size_limit", max_bytes: 25 * 1024 * 1024 }, 413);
+      if (bytes.byteLength < 1 || bytes.byteLength > maxBytes) return json({ error: "asset_size_limit", max_bytes: maxBytes }, 413);
       const digest = await crypto.subtle.digest("SHA-256", bytes);
       const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
       const id = crypto.randomUUID();
@@ -226,10 +232,12 @@ export default {
       return json({ asset: { id, job_id: jobId, media_type: contentType, byte_size: bytes.byteLength, sha256 } }, 201);
     }
 
-    const assetMatch = url.pathname.match(/^\\/api\\/v1\\/assets\\/([^/]+)$/);
-    if (request.method === "GET" && assetMatch) {
+    const assetPrefix = "/api/v1/assets/";
+    const isAssetGet = url.pathname.startsWith(assetPrefix) && !url.pathname.slice(assetPrefix.length).includes("/");
+    if (request.method === "GET" && isAssetGet) {
       if (env.R2_STORAGE_ENABLED !== "true") return json({ error: "storage_paused" }, 503);
-      const assetId = assetMatch[1];
+      const assetId = url.pathname.slice(assetPrefix.length);
+      if (!/^[0-9a-f-]{36}$/i.test(assetId)) return json({ error: "asset_not_found" }, 404);
       const asset = await env.DB.prepare("SELECT object_key, media_type, byte_size FROM assets WHERE id = ? AND organization_id = ? AND lifecycle_state = 'active'").bind(assetId, identity.organizationId).first<{ object_key: string; media_type: string; byte_size: number }>();
       if (!asset) return json({ error: "asset_not_found" }, 404);
       const object = await env.ASSETS.get(asset.object_key);
