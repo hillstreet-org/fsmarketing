@@ -29,7 +29,7 @@
 2. **Cloudflare Worker API:** authenticated application API, webhooks, upload/download authorization, job dispatch.
 3. **D1:** users/organization references, products, jobs, assets metadata, approvals, audit events, workflow state.
 4. **R2:** uploaded source assets, generated media, thumbnails, exports, immutable migration backups.
-5. **Queues + Workflows:** durable processing, retries, backoff, idempotency, timeout handling, dead-letter handling.
+5. **Queues first:** durable message delivery, bounded retries, idempotency, and dead-letter handling. Cloudflare Workflows remain disabled until a verified account-level hard spend stop is available because steps and state storage can incur billable usage beyond included allowances.
 6. **Open Connect:** only supported AI gateway; provider keys remain server-side; enforce model allowlists and per-provider quotas.
 7. **Street Agentic AI:** plan and coordinate research/content tasks; all external actions are policy-gated.
 8. **Remote renderer:** GitHub-hosted Actions runner, manually dispatchable initially, FFmpeg/eSpeak container job, no persistent runner. Workflow is dispatched only after quota and spend controls are verified. If quota status cannot be proven, do not dispatch.
@@ -62,6 +62,9 @@ Terminal states: `failed`, `cancelled`, `quota_paused`, `needs_review`.
 ## 5. Zero-spend controls
 
 - Cloudflare account and GitHub organization billing must be configured to prevent overage/paid upgrades; if the account cannot enforce a hard stop, automated dispatch remains disabled.
+- Current Cloudflare free-plan reference limits: Workers 100,000 requests/day and 10 ms CPU/invocation; D1 5 million rows read/day, 100,000 rows written/day, 5 GB total account storage; Queues 10,000 operations/day and 24-hour retention; R2 Standard 10 GB-month, 1 million Class A operations/month, and 10 million Class B operations/month. These are ceilings, not reserved capacity, and are shared with the rest of the account.
+- R2 usage beyond the free allowance can be billable. Keep uploads disabled until account usage and a hard spend guard are confirmed; enforce object-size caps, retention, and storage budgets.
+- Cloudflare Workflows include 3,000 steps/day and 1 GB-month on Free; step and storage billing is enabled from August 10, 2026. Do not enable Workflows under the zero-spend policy until the account's spend controls are verified.
 - GitHub Actions workflow must be `workflow_dispatch` only until verified.
 - Set workflow concurrency to one renderer job initially; cap wall-clock time and artifact sizes.
 - No scheduled or push-triggered video rendering.
@@ -83,7 +86,7 @@ Terminal states: `failed`, `cancelled`, `quota_paused`, `needs_review`.
 - Build import/export tools for SQLite data and filesystem assets; preserve source IDs and checksums.
 
 ### Phase C — durable orchestration
-- Add Queue consumer and Workflow definitions.
+- Add Queue consumer, retry policy, and dead-letter handling. Keep Workflows behind a separate opt-in flag until hard spend controls are verified.
 - Add idempotency, retry, dead-letter, cancellation, and quota-paused states.
 - Add remote renderer dispatch/callback only after spend controls and secrets are verified.
 
@@ -121,7 +124,7 @@ Terminal states: `failed`, `cancelled`, `quota_paused`, `needs_review`.
 
 ## 8. Secrets and required configuration
 
-Cloudflare: account ID, Worker deployment token, D1 database ID, R2 bucket binding, queue/workflow bindings.  
+Cloudflare: existing D1 database `fsmarketing-db` (APAC), existing R2 Standard bucket `fsmarketing-os` (APAC), Worker deployment token, queue bindings after queue resources are provisioned. Do not provision additional D1 databases; the account is already at the Workers Free limit of 10 databases.  
 Clerk: instance issuer/JWKS configuration and authorized parties.  
 Open Connect: gateway URL and scoped service credential.  
 Street Agentic AI: orchestrator endpoint and scoped service credential.  
