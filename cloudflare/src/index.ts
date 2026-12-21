@@ -105,9 +105,12 @@ export default {
       return json({ job: { id, state: "awaiting_approval" }, idempotent_replay: false }, 202);
     }
 
-    const approveMatch = url.pathname.match(/^\\/api\\/v1\\/jobs\\/([0-9a-f-]{36})\\/approve$/i);
-    if (request.method === "POST" && approveMatch) {
-      const jobId = approveMatch[1];
+    const approvePrefix = "/api/v1/jobs/";
+    const approveSuffix = "/approve";
+    const isApprovePath = url.pathname.startsWith(approvePrefix) && url.pathname.endsWith(approveSuffix);
+    if (request.method === "POST" && isApprovePath) {
+      const jobId = url.pathname.slice(approvePrefix.length, -approveSuffix.length);
+      if (!/^[0-9a-f-]{36}$/i.test(jobId)) return json({ error: "job_not_found" }, 404);
       const job = await env.DB.prepare(
         "SELECT id, state FROM jobs WHERE id = ? AND organization_id = ?"
       ).bind(jobId, identity.organizationId).first<{ id: string; state: string }>();
