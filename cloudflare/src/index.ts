@@ -9,6 +9,7 @@ interface Env {
   CLERK_SECRET_KEY?: string;
   CLERK_AUTHORIZED_PARTIES?: string;
   DEFAULT_ORGANIZATION_ID?: string;
+  R2_STORAGE_ENABLED?: string;
   APP_ENV?: string;
 }
 
@@ -75,6 +76,62 @@ export default {
     const identity = await authenticate(request, env);
     if (!identity) return json({ error: "unauthorized" }, 401);
 
+    if (request.method === "GET" && url.pathname === "/api/v1/products") {
+      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 25), 1), 100);
+      const result = await env.DB.prepare(
+        "SELECT id, source_type, source_product_id, canonical_url, title, description, review_state, created_at, updated_at FROM products WHERE organization_id = ? ORDER BY created_at DESC LIMIT ?"
+      ).bind(identity.organizationId, limit).all();
+      return json({ products: result.results });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/v1/products") {
+      let body: Record<string, unknown>;
+      try { body = await request.json() as Record<string, unknown>; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      const title = typeof body.title === "string" ? body.title.trim() : "";
+      const description = typeof body.description === "string" ? body.description.trim() : "";
+      const sourceType = typeof body.source_type === "string" ? body.source_type : "user_supplied";
+      const sourceProductId = typeof body.source_product_id === "string" ? body.source_product_id.trim() : null;
+      const canonicalUrl = typeof body.canonical_url === "string" ? body.canonical_url.trim() : null;
+      if (!title || title.length > 180 || description.length > 5000) return json({ error: "invalid_product_fields" }, 422);
+      if (!["user_supplied", "official_api", "permitted_feed"].includes(sourceType)) {
+        return json({ error: "unsupported_product_source" }, 422);
+      }
+      if (canonicalUrl) {
+        try { if (new URL(canonicalUrl).protocol !== "https:") return json({ error: "https_url_required" }, 422); }
+        catch { return json({ error: "invalid_canonical_url" }, 422); }
+      }
+      if (sourceProductId) {
+        const existing = await env.DB.prepare(
+          "SELECT id, review_state FROM products WHERE organization_id = ? AND source_type = ? AND source_product_id = ?"
+        ).bind(identity.organizationId, sourceType, sourceProductId).first<{ id: string; review_state: string }>();
+        if (existing) return json({ product: existing, idempotent_replay: true });
+      }
+      const id = crypto.randomUUID();
+      const now = Math.floor(Date.now() / 1000);
+      const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO products (id, organization_id, source_type, source_product_id, canonical_url, title, description, provenance_json, review_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'needs_review', ?, ?)").bind(id, identity.organizationId, sourceType, sourceProductId, canonicalUrl, title, description, JSON.stringify({ source_type: sourceType, canonical_url: canonicalUrl }), now, now),
+        env.DB.prepare("INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) VALUES (?, ?, ?, 'product.created', 'product', ?, ?, ?, ?)").bind(crypto.randomUUID(), identity.organizationId, identity.userId, id, requestId, JSON.stringify({ source_type: sourceType }), now)
+      ]);
+      return json({ product: { id, title, review_state: "needs_review" }, idempotent_replay: false }, 201);
+    }
+
+    const productReview = url.pathname.match(/^\\/api\\/v1\\/products\\/([^/]+)\\/review$/);
+    if (request.method === "POST" && productReview) {
+      const productId = productReview[1];
+      let body: { decision?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (body.decision !== "approved" && body.decision !== "rejected") return json({ error: "invalid_review_decision" }, 422);
+      const product = await env.DB.prepare("SELECT id FROM products WHERE id = ? AND organization_id = ?").bind(productId, identity.organizationId).first();
+      if (!product) return json({ error: "product_not_found" }, 404);
+      const now = Math.floor(Date.now() / 1000);
+      await env.DB.prepare("UPDATE products SET review_state = ?, updated_at = ? WHERE id = ? AND organization_id = ?").bind(body.decision, now, productId, identity.organizationId).run();
+      await env.DB.prepare("INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) VALUES (?, ?, ?, ?, 'product', ?, ?, '{}', ?)").bind(crypto.randomUUID(), identity.organizationId, identity.userId, `product.${body.decision}`, productId, request.headers.get("cf-ray") || crypto.randomUUID(), now).run();
+      return json({ product: { id: productId, review_state: body.decision } });
+    }
+
     if (request.method === "GET" && url.pathname === "/api/v1/jobs") {
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 25), 1), 100);
       const result = await env.DB.prepare(
@@ -99,9 +156,10 @@ export default {
 
       if (productId) {
         const product = await env.DB.prepare(
-          "SELECT id FROM products WHERE id = ? AND organization_id = ?"
-        ).bind(productId, identity.organizationId).first();
+          "SELECT id, review_state FROM products WHERE id = ? AND organization_id = ?"
+        ).bind(productId, identity.organizationId).first<{ id: string; review_state: string }>();
         if (!product) return json({ error: "product_not_found" }, 404);
+        if (product.review_state !== "approved") return json({ error: "product_needs_review", review_state: product.review_state }, 409);
       }
       const id = crypto.randomUUID();
       const now = Math.floor(Date.now() / 1000);
@@ -138,6 +196,45 @@ export default {
         return json({ error: "queue_unavailable", job_id: jobId, state: "quota_paused" }, 503);
       }
       return json({ job: { id: jobId, state: "queued" }, idempotent_replay: false }, 202);
+    }
+
+    const assetUpload = url.pathname === "/api/v1/assets" && request.method === "POST";
+    if (assetUpload) {
+      if (env.R2_STORAGE_ENABLED !== "true") return json({ error: "storage_paused", message: "R2 writes are disabled until account spend controls are verified." }, 503);
+      const jobId = url.searchParams.get("job_id") || "";
+      const job = await env.DB.prepare("SELECT id, state FROM jobs WHERE id = ? AND organization_id = ?").bind(jobId, identity.organizationId).first<{ id: string; state: string }>();
+      if (!job) return json({ error: "job_not_found" }, 404);
+      if (job.state === "cancelled" || job.state === "failed") return json({ error: "invalid_job_state" }, 409);
+      const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() || "";
+      const extensionByType: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4" };
+      const extension = extensionByType[contentType];
+      if (!extension) return json({ error: "unsupported_media_type" }, 415);
+      const bytes = await request.arrayBuffer();
+      if (bytes.byteLength < 1 || bytes.byteLength > 25 * 1024 * 1024) return json({ error: "asset_size_limit", max_bytes: 25 * 1024 * 1024 }, 413);
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      const sha256 = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+      const id = crypto.randomUUID();
+      const objectKey = `${identity.organizationId}/${jobId}/${id}.${extension}`;
+      await env.ASSETS.put(objectKey, bytes, { httpMetadata: { contentType } });
+      const now = Math.floor(Date.now() / 1000);
+      try {
+        await env.DB.prepare("INSERT INTO assets (id, organization_id, job_id, object_key, media_type, byte_size, sha256, visibility, lifecycle_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'private', 'active', ?)").bind(id, identity.organizationId, jobId, objectKey, contentType, bytes.byteLength, sha256, now).run();
+      } catch (error) {
+        await env.ASSETS.delete(objectKey);
+        throw error;
+      }
+      return json({ asset: { id, job_id: jobId, media_type: contentType, byte_size: bytes.byteLength, sha256 } }, 201);
+    }
+
+    const assetMatch = url.pathname.match(/^\\/api\\/v1\\/assets\\/([^/]+)$/);
+    if (request.method === "GET" && assetMatch) {
+      if (env.R2_STORAGE_ENABLED !== "true") return json({ error: "storage_paused" }, 503);
+      const assetId = assetMatch[1];
+      const asset = await env.DB.prepare("SELECT object_key, media_type, byte_size FROM assets WHERE id = ? AND organization_id = ? AND lifecycle_state = 'active'").bind(assetId, identity.organizationId).first<{ object_key: string; media_type: string; byte_size: number }>();
+      if (!asset) return json({ error: "asset_not_found" }, 404);
+      const object = await env.ASSETS.get(asset.object_key);
+      if (!object) return json({ error: "asset_object_missing" }, 404);
+      return new Response(object.body, { headers: { "Content-Type": asset.media_type, "Content-Length": String(asset.byte_size), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
     }
 
     return json({ error: "not_found" }, 404);
