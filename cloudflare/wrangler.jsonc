@@ -4,6 +4,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-22",
   "compatibility_flags": ["nodejs_compat"],
+  "limits": {
+    "cpu_ms": 10,
+    "subrequests": 10
+  },
   "workers_dev": true,
   "vars": {
     "APP_ENV": "development"
@@ -12,14 +16,14 @@
     {
       "binding": "DB",
       "database_name": "fsmarketing-db",
-      "database_id": "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID",
+      "database_id": "7d4e5e1a-0909-46eb-8423-4f8da9d49341",
       "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [
     {
       "binding": "ASSETS",
-      "bucket_name": "fsmarketing-assets"
+      "bucket_name": "fsmarketing-os"
     }
   ],
   "queues": {
