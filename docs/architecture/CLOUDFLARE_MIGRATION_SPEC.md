@@ -30,10 +30,18 @@
 3. **D1:** users/organization references, products, jobs, assets metadata, approvals, audit events, workflow state.
 4. **R2:** uploaded source assets, generated media, thumbnails, exports, immutable migration backups.
 5. **Queues first:** durable message delivery, bounded retries, idempotency, and dead-letter handling. Cloudflare Workflows remain disabled until a verified account-level hard spend stop is available because steps and state storage can incur billable usage beyond included allowances.
-6. **Open Connect:** only supported AI gateway; provider keys remain server-side; enforce model allowlists and per-provider quotas.
-7. **Street Agentic AI:** plan and coordinate research/content tasks; all external actions are policy-gated.
+6. **Open Connect:** use the existing OpenAI-compatible endpoint `https://open-connect.site/v1/chat/completions`; require a server-held `sk-oc` key with `models:invoke`; use only managed free aliases (default `open-connect/auto`). Open Connect itself verifies live zero-priced models and blocks paid models/fallbacks. Never call provider APIs directly.
+7. **Street Agentic AI:** reuse the existing Open Connect Street Agentic AI app and its documented server-side adapter contracts where verified; do not create a second identity plane or duplicate orchestration runtime. Any unavailable integration remains disabled until its API/MCP authorization contract is verified.
 8. **Remote renderer:** GitHub-hosted Actions runner, manually dispatchable initially, FFmpeg/eSpeak container job, no persistent runner. Workflow is dispatched only after quota and spend controls are verified. If quota status cannot be proven, do not dispatch.
 9. **Observability:** privacy-minimized logs, opaque job IDs, Sentry only if existing authorized project configuration and spend policy allow.
+
+## 2A. Live Cloudflare resource inventory (verified 2026-12-21)
+
+- Reuse the existing APAC D1 database `fsmarketing-db`; it was empty of application tables before this migration. The account already has 10 D1 databases, matching the Workers Free database allowance, so do not create another D1 database.
+- Reuse the existing APAC Standard R2 bucket `fsmarketing-os`. R2 writes remain disabled in the Worker until account usage and hard spend controls are verified.
+- Created queues `fsmarketing-jobs` and `fsmarketing-jobs-dlq`, each with 24-hour retention. The Worker consumer is not deployed yet.
+- Applied and verified migration `0001_initial` to `fsmarketing-db`; tables now include `products`, `jobs`, `assets`, `approvals`, `audit_events`, and `schema_migrations`.
+- No Worker deployment, DNS change, R2 object write, Railway change, or production traffic cutover has occurred.
 
 ## 3. Durable data model
 
@@ -126,7 +134,7 @@ Terminal states: `failed`, `cancelled`, `quota_paused`, `needs_review`.
 
 Cloudflare: existing D1 database `fsmarketing-db` (APAC), existing R2 Standard bucket `fsmarketing-os` (APAC), Worker deployment token, queue bindings after queue resources are provisioned. Do not provision additional D1 databases; the account is already at the Workers Free limit of 10 databases.  
 Clerk: instance issuer/JWKS configuration and authorized parties.  
-Open Connect: gateway URL and scoped service credential.  
+Open Connect: `OPEN_CONNECT_BASE_URL=https://open-connect.site/v1` and a scoped server-only `OPEN_CONNECT_API_KEY` with `models:invoke`. The API key is not yet provisioned in this Worker.  
 Street Agentic AI: orchestrator endpoint and scoped service credential.  
 GitHub runner: scoped GitHub App or fine-grained token for workflow dispatch; callback authentication secret.  
 All secrets are configured in platform secret stores, never committed or echoed in CI logs.
