@@ -100,12 +100,52 @@ export default {
       const id = crypto.randomUUID();
       const now = Math.floor(Date.now() / 1000);
       await env.DB.prepare(
-        "INSERT INTO jobs (id, organization_id, product_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?, ?)"
+        "INSERT INTO jobs (id, organization_id, product_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'awaiting_approval', ?, ?, ?)"
       ).bind(id, identity.organizationId, productId, idempotencyKey, now, now).run();
-      await env.JOB_QUEUE.send({ jobId: id, organizationId: identity.organizationId, requestedBy: identity.userId });
-      return json({ job: { id, state: "queued" }, idempotent_replay: false }, 202);
+      return json({ job: { id, state: "awaiting_approval" }, idempotent_replay: false }, 202);
+    }
+
+    const approveMatch = url.pathname.match(/^\\/api\\/v1\\/jobs\\/([0-9a-f-]{36})\\/approve$/i);
+    if (request.method === "POST" && approveMatch) {
+      const jobId = approveMatch[1];
+      const job = await env.DB.prepare(
+        "SELECT id, state FROM jobs WHERE id = ? AND organization_id = ?"
+      ).bind(jobId, identity.organizationId).first<{ id: string; state: string }>();
+      if (!job) return json({ error: "job_not_found" }, 404);
+      if (job.state === "queued" || job.state === "quota_paused") {
+        return json({ job, idempotent_replay: true });
+      }
+      if (job.state !== "awaiting_approval") return json({ error: "invalid_job_state", state: job.state }, 409);
+      const now = Math.floor(Date.now() / 1000);
+      const approvalId = crypto.randomUUID();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO approvals (id, organization_id, job_id, reviewer_id, decision, notes, created_at) VALUES (?, ?, ?, ?, 'approved', '', ?)").bind(approvalId, identity.organizationId, jobId, identity.userId, now),
+        env.DB.prepare("UPDATE jobs SET state = 'queued', updated_at = ? WHERE id = ? AND organization_id = ? AND state = 'awaiting_approval'").bind(now, jobId, identity.organizationId)
+      ]);
+      try {
+        await env.JOB_QUEUE.send({ jobId, organizationId: identity.organizationId, requestedBy: identity.userId });
+      } catch {
+        await env.DB.prepare("UPDATE jobs SET state = 'quota_paused', error_code = 'QUEUE_DISPATCH_FAILED', updated_at = ? WHERE id = ? AND organization_id = ?").bind(now, jobId, identity.organizationId).run();
+        return json({ error: "queue_unavailable", job_id: jobId, state: "quota_paused" }, 503);
+      }
+      return json({ job: { id: jobId, state: "queued" }, idempotent_replay: false }, 202);
     }
 
     return json({ error: "not_found" }, 404);
+  },
+
+  async queue(batch: MessageBatch<{ jobId: string; organizationId: string }>, env: Env): Promise<void> {
+    for (const message of batch.messages) {
+      const payload = message.body;
+      if (!payload?.jobId || !payload?.organizationId) {
+        message.ack();
+        continue;
+      }
+      // Fail closed until the quota gate and remote renderer have been deployed.
+      await env.DB.prepare(
+        "UPDATE jobs SET state = 'quota_paused', error_code = 'REMOTE_RENDERER_NOT_CONFIGURED', updated_at = ? WHERE id = ? AND organization_id = ? AND state = 'queued'"
+      ).bind(Math.floor(Date.now() / 1000), payload.jobId, payload.organizationId).run();
+      message.ack();
+    }
   }
 };
