@@ -136,6 +136,36 @@ describe("FSMarketing stateless MCP API", () => {
     expect(names).not.toContain("request_video_generation");
   });
 
+  it("limits job listings to the token's organization", async () => {
+    const token = "fsm_mcp_tenant_isolation_test_token";
+    await seedToken(token, ["mcp:read", "jobs:read"]);
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO jobs (id, organization_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?)",
+      ).bind("job-visible-to-agent", organizationId, "tenant-visible-0001", now, now),
+      env.DB.prepare(
+        "INSERT INTO jobs (id, organization_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, 'queued', ?, ?, ?)",
+      ).bind("job-hidden-from-agent", "org-another-tenant", "tenant-hidden-0001", now, now),
+    ]);
+
+    const response = await worker.fetch(
+      mcpRequest(token, 4, "tools/call", {
+        name: "list_jobs",
+        arguments: { limit: 100 },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(response.status).toBe(200);
+    const payload = await readMcpResponse(response) as {
+      result: { content: Array<{ text: string }> };
+    };
+    const result = JSON.parse(payload.result.content[0].text) as {
+      jobs: Array<{ id: string }>;
+    };
+    expect(result.jobs.map((job) => job.id)).toEqual(["job-visible-to-agent"]);
+  });
+
   it("creates an approval-gated job only for an approved product", async () => {
     const token = "fsm_mcp_create_test_token";
     await seedToken(token, ["mcp:read", "jobs:create"]);
@@ -170,6 +200,37 @@ describe("FSMarketing stateless MCP API", () => {
     expect(stored?.state).toBe("awaiting_approval");
   });
 
+  it("does not create jobs for products that still need review", async () => {
+    const token = "fsm_mcp_unapproved_product_test_token";
+    await seedToken(token, ["mcp:read", "jobs:create"]);
+    await env.DB.prepare(
+      "INSERT INTO products (id, organization_id, source_type, title, description, review_state, created_at, updated_at) VALUES (?, ?, 'user_supplied', 'Unreviewed product', '', 'needs_review', ?, ?)",
+    ).bind("product-mcp-unreviewed", organizationId, now, now).run();
+
+    const response = await worker.fetch(
+      mcpRequest(token, 5, "tools/call", {
+        name: "request_video_generation",
+        arguments: { product_id: "product-mcp-unreviewed", idempotency_key: "mcp-request-0003" },
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(response.status).toBe(200);
+    const payload = await readMcpResponse(response) as {
+      result: { isError?: boolean; content: Array<{ text: string }> };
+    };
+    expect(payload.result.isError).toBe(true);
+    expect(JSON.parse(payload.result.content[0].text)).toMatchObject({
+      error: "product_needs_review",
+      review_state: "needs_review",
+    });
+
+    const stored = await env.DB.prepare(
+      "SELECT id FROM jobs WHERE organization_id = ? AND idempotency_key = ?",
+    ).bind(organizationId, "mcp-request-0003").first();
+    expect(stored).toBeNull();
+  });
+
   it("denies agent REST operations outside the token's job scope", async () => {
     const token = "fsm_mcp_read_only_test_token";
     await seedToken(token, ["mcp:read", "jobs:read"]);
@@ -186,6 +247,29 @@ describe("FSMarketing stateless MCP API", () => {
     await expect(response.json()).resolves.toMatchObject({
       error: "insufficient_scope",
       required_scope: "jobs:create",
+    });
+  });
+
+  it("does not allow agent tokens to manage agent tokens", async () => {
+    const token = "fsm_mcp_token_admin_denied_test_token";
+    await seedToken(token, ["mcp:read", "jobs:read", "jobs:create"]);
+    const response = await worker.fetch(
+      new Request("https://fsmarketing.test/api/v1/agent-tokens", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: "Escalated agent",
+          scopes: ["mcp:read", "jobs:read"],
+          expires_days: 30,
+        }),
+      }),
+      env,
+      createExecutionContext(),
+    );
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "insufficient_scope",
+      required_scope: null,
     });
   });
 });
