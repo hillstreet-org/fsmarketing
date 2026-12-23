@@ -3,11 +3,9 @@
   "name": "fsmarketing-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-17",
-  "compatibility_flags": ["nodejs_compat"],
-  "limits": {
-    "cpu_ms": 10,
-    "subrequests": 10
-  },
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
   "workers_dev": true,
   "vars": {
     "APP_ENV": "development",
@@ -30,7 +28,10 @@
   ],
   "queues": {
     "producers": [
-      { "binding": "JOB_QUEUE", "queue": "fsmarketing-jobs" }
+      {
+        "binding": "JOB_QUEUE",
+        "queue": "fsmarketing-jobs"
+      }
     ],
     "consumers": [
       {
@@ -40,5 +41,37 @@
         "dead_letter_queue": "fsmarketing-jobs-dlq"
       }
     ]
+  },
+  "env": {
+    "staging": {
+      "name": "fsmarketing-api-staging",
+      "vars": {
+        "APP_ENV": "staging",
+        "OPEN_CONNECT_BASE_URL": "https://open-connect.site/v1",
+        "R2_STORAGE_ENABLED": "false"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "fsmarketing-db",
+          "database_id": "7d4e5e1a-0909-46eb-8423-4f8da9d49341",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "r2_buckets": [
+        {
+          "binding": "ASSETS",
+          "bucket_name": "fsmarketing-os"
+        }
+      ],
+      "queues": {
+        "producers": [
+          {
+            "binding": "JOB_QUEUE",
+            "queue": "fsmarketing-jobs"
+          }
+        ]
+      }
+    }
   }
 }
