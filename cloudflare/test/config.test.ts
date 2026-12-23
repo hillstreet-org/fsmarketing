@@ -22,6 +22,9 @@ describe("Cloudflare deployment configuration", () => {
     expect(staging.vars.APP_ENV).toBe("staging");
     expect(staging.preview_urls).toBe(false);
     expect(staging.vars.R2_STORAGE_ENABLED).toBe("false");
+    expect(staging.vars.CLERK_ISSUER).toBe("https://clerk.fsmarketing.pro");
+    expect(staging.vars.CLERK_JWKS_URL).toBe("https://clerk.fsmarketing.pro/.well-known/jwks.json");
+    expect(staging.vars.CLERK_AUTHORIZED_PARTIES).toBe("https://fsmarketing.pro,https://admin.fsmarketing.pro");
     expect(staging.d1_databases ?? []).toHaveLength(0);
     expect(staging.queues).toBeUndefined();
     expect(staging.r2_buckets).toHaveLength(1);
