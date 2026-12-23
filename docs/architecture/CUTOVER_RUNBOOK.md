@@ -9,8 +9,8 @@
 ## Preflight
 1. Verify Cloudflare account plan and hard-stop billing controls.
 2. Verify GitHub Actions included minutes and account/organization spending limits.
-3. Create D1 database and R2 bucket in the intended Cloudflare account/region.
-4. Configure Worker secrets using platform secret settings.
+3. Reuse the existing APAC D1 database `fsmarketing-db` and R2 bucket `fsmarketing-os`; the Cloudflare account is already at its Workers Free allowance of 10 D1 databases, so do not attempt to create another database. Confirm the account ID, region, current usage, and that the target database is the intended migration target before applying a new migration.
+4. Configure Worker secrets using platform secret settings. Apply only additive, versioned D1 migrations; do not reset or recreate the existing database.
 5. Verify Clerk issuer, JWKS, authorized parties, and owner/admin claims.
 6. Verify Open Connect and Street Agentic AI endpoints and their free-tier policy.
 7. Confirm no production DNS or Railway configuration changes are required for the test deployment.

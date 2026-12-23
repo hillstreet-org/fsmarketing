@@ -55,6 +55,82 @@ export function normalizeOpenConnectRequest(value: unknown): {
   return { model, messages, max_tokens: maxTokens };
 }
 
+export function normalizeOptionalReference(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim();
+  return normalized.length ? normalized : null;
+}
+
+type JobRecord = { id: string; state: string };
+
+export async function createJobRecord(
+  db: D1Database,
+  organizationId: string,
+  productId: string | null,
+  idempotencyKey: string,
+  now: number,
+): Promise<{ job: JobRecord; idempotentReplay: boolean }> {
+  const id = crypto.randomUUID();
+  const inserted = await db.prepare(
+    "INSERT OR IGNORE INTO jobs (id, organization_id, product_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'awaiting_approval', ?, ?, ?)",
+  ).bind(id, organizationId, productId, idempotencyKey, now, now).run();
+  if (Number(inserted.meta.changes || 0) > 0) {
+    return { job: { id, state: "awaiting_approval" }, idempotentReplay: false };
+  }
+
+  const existing = await db.prepare(
+    "SELECT id, state FROM jobs WHERE organization_id = ? AND idempotency_key = ?",
+  ).bind(organizationId, idempotencyKey).first<JobRecord>();
+  if (!existing) throw new Error("job_insert_not_applied");
+  return { job: existing, idempotentReplay: true };
+}
+
+export async function approveJobAtomically(
+  db: D1Database,
+  input: { jobId: string; organizationId: string; reviewerId: string; requestId: string; now: number },
+): Promise<{ status: "approved" | "already_processed" | "not_found" | "invalid_state"; job?: JobRecord }> {
+  const approvalId = crypto.randomUUID();
+  const auditId = crypto.randomUUID();
+  const results = await db.batch([
+    db.prepare(
+      "UPDATE jobs SET state = 'queued', updated_at = ? WHERE id = ? AND organization_id = ? AND state = 'awaiting_approval'",
+    ).bind(input.now, input.jobId, input.organizationId),
+    db.prepare(
+      "INSERT INTO approvals (id, organization_id, job_id, reviewer_id, decision, notes, created_at) SELECT ?, ?, ?, ?, 'approved', '', ? WHERE changes() > 0",
+    ).bind(approvalId, input.organizationId, input.jobId, input.reviewerId, input.now),
+    db.prepare(
+      "INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) SELECT ?, ?, ?, 'job.approved', 'job', ?, ?, '{}', ? WHERE changes() > 0",
+    ).bind(auditId, input.organizationId, input.reviewerId, input.jobId, input.requestId, input.now),
+  ]);
+  if (Number(results[0]?.meta.changes || 0) > 0) {
+    return { status: "approved", job: { id: input.jobId, state: "queued" } };
+  }
+
+  const current = await db.prepare(
+    "SELECT id, state FROM jobs WHERE id = ? AND organization_id = ?",
+  ).bind(input.jobId, input.organizationId).first<JobRecord>();
+  if (!current) return { status: "not_found" };
+  if (current.state === "queued" || current.state === "quota_paused") {
+    return { status: "already_processed", job: current };
+  }
+  return { status: "invalid_state", job: current };
+}
+
+export async function reviewProductAtomically(
+  db: D1Database,
+  input: { productId: string; organizationId: string; actorId: string; decision: "approved" | "rejected"; requestId: string; now: number },
+): Promise<{ status: "updated" | "not_found" }> {
+  const results = await db.batch([
+    db.prepare(
+      "UPDATE products SET review_state = ?, updated_at = ? WHERE id = ? AND organization_id = ?",
+    ).bind(input.decision, input.now, input.productId, input.organizationId),
+    db.prepare(
+      "INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) SELECT ?, ?, ?, ?, 'product', ?, ?, '{}', ? WHERE changes() > 0",
+    ).bind(crypto.randomUUID(), input.organizationId, input.actorId, `product.${input.decision}`, input.productId, input.requestId, input.now),
+  ]);
+  return Number(results[0]?.meta.changes || 0) > 0 ? { status: "updated" } : { status: "not_found" };
+}
+
 const json = (data: unknown, status = 200): Response =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -153,7 +229,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/v1/products") {
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 25), 1), 100);
       const result = await env.DB.prepare(
-        "SELECT id, source_type, source_product_id, canonical_url, title, description, review_state, created_at, updated_at FROM products WHERE organization_id = ? ORDER BY created_at DESC LIMIT ?"
+        "SELECT id, source_type, source_product_id, canonical_url, title, description, review_state, created_at, updated_at FROM products WHERE organization_id = ? ORDER BY created_at DESC, id DESC LIMIT ?"
       ).bind(identity.organizationId, limit).all();
       return json({ products: result.results });
     }
@@ -165,8 +241,8 @@ export default {
       const title = typeof body.title === "string" ? body.title.trim() : "";
       const description = typeof body.description === "string" ? body.description.trim() : "";
       const sourceType = typeof body.source_type === "string" ? body.source_type : "user_supplied";
-      const sourceProductId = typeof body.source_product_id === "string" ? body.source_product_id.trim() : null;
-      const canonicalUrl = typeof body.canonical_url === "string" ? body.canonical_url.trim() : null;
+      const sourceProductId = normalizeOptionalReference(body.source_product_id);
+      const canonicalUrl = normalizeOptionalReference(body.canonical_url);
       if (!title || title.length > 180 || description.length > 5000) return json({ error: "invalid_product_fields" }, 422);
       if (!["user_supplied", "official_api", "permitted_feed"].includes(sourceType)) {
         return json({ error: "unsupported_product_source" }, 422);
@@ -201,11 +277,16 @@ export default {
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "invalid_json" }, 400); }
       if (body.decision !== "approved" && body.decision !== "rejected") return json({ error: "invalid_review_decision" }, 422);
-      const product = await env.DB.prepare("SELECT id FROM products WHERE id = ? AND organization_id = ?").bind(productId, identity.organizationId).first();
-      if (!product) return json({ error: "product_not_found" }, 404);
       const now = Math.floor(Date.now() / 1000);
-      await env.DB.prepare("UPDATE products SET review_state = ?, updated_at = ? WHERE id = ? AND organization_id = ?").bind(body.decision, now, productId, identity.organizationId).run();
-      await env.DB.prepare("INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) VALUES (?, ?, ?, ?, 'product', ?, ?, '{}', ?)").bind(crypto.randomUUID(), identity.organizationId, identity.userId, `product.${body.decision}`, productId, request.headers.get("cf-ray") || crypto.randomUUID(), now).run();
+      const reviewed = await reviewProductAtomically(env.DB, {
+        productId,
+        organizationId: identity.organizationId,
+        actorId: identity.userId,
+        decision: body.decision,
+        requestId: request.headers.get("cf-ray") || crypto.randomUUID(),
+        now,
+      });
+      if (reviewed.status === "not_found") return json({ error: "product_not_found" }, 404);
       return json({ product: { id: productId, review_state: body.decision } });
     }
 
@@ -222,7 +303,7 @@ export default {
       try { body = await request.json() as typeof body; }
       catch { return json({ error: "invalid_json" }, 400); }
       const idempotencyKey = typeof body.idempotency_key === "string" ? body.idempotency_key.trim() : "";
-      const productId = typeof body.product_id === "string" ? body.product_id : null;
+      const productId = normalizeOptionalReference(body.product_id);
       if (idempotencyKey.length < 8 || idempotencyKey.length > 128) {
         return json({ error: "invalid_idempotency_key" }, 422);
       }
@@ -238,12 +319,9 @@ export default {
         if (!product) return json({ error: "product_not_found" }, 404);
         if (product.review_state !== "approved") return json({ error: "product_needs_review", review_state: product.review_state }, 409);
       }
-      const id = crypto.randomUUID();
       const now = Math.floor(Date.now() / 1000);
-      await env.DB.prepare(
-        "INSERT INTO jobs (id, organization_id, product_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'awaiting_approval', ?, ?, ?)"
-      ).bind(id, identity.organizationId, productId, idempotencyKey, now, now).run();
-      return json({ job: { id, state: "awaiting_approval" }, idempotent_replay: false }, 202);
+      const created = await createJobRecord(env.DB, identity.organizationId, productId, idempotencyKey, now);
+      return json({ job: created.job, idempotent_replay: created.idempotentReplay }, created.idempotentReplay ? 200 : 202);
     }
 
     const approvePrefix = "/api/v1/jobs/";
@@ -252,20 +330,17 @@ export default {
     if (request.method === "POST" && isApprovePath) {
       const jobId = url.pathname.slice(approvePrefix.length, -approveSuffix.length);
       if (!/^[0-9a-f-]{36}$/i.test(jobId)) return json({ error: "job_not_found" }, 404);
-      const job = await env.DB.prepare(
-        "SELECT id, state FROM jobs WHERE id = ? AND organization_id = ?"
-      ).bind(jobId, identity.organizationId).first<{ id: string; state: string }>();
-      if (!job) return json({ error: "job_not_found" }, 404);
-      if (job.state === "queued" || job.state === "quota_paused") {
-        return json({ job, idempotent_replay: true });
-      }
-      if (job.state !== "awaiting_approval") return json({ error: "invalid_job_state", state: job.state }, 409);
       const now = Math.floor(Date.now() / 1000);
-      const approvalId = crypto.randomUUID();
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO approvals (id, organization_id, job_id, reviewer_id, decision, notes, created_at) VALUES (?, ?, ?, ?, 'approved', '', ?)").bind(approvalId, identity.organizationId, jobId, identity.userId, now),
-        env.DB.prepare("UPDATE jobs SET state = 'queued', updated_at = ? WHERE id = ? AND organization_id = ? AND state = 'awaiting_approval'").bind(now, jobId, identity.organizationId)
-      ]);
+      const approved = await approveJobAtomically(env.DB, {
+        jobId,
+        organizationId: identity.organizationId,
+        reviewerId: identity.userId,
+        requestId: request.headers.get("cf-ray") || crypto.randomUUID(),
+        now,
+      });
+      if (approved.status === "not_found") return json({ error: "job_not_found" }, 404);
+      if (approved.status === "already_processed") return json({ job: approved.job, idempotent_replay: true });
+      if (approved.status === "invalid_state") return json({ error: "invalid_job_state", state: approved.job?.state }, 409);
       try {
         await env.JOB_QUEUE.send({ jobId, organizationId: identity.organizationId, requestedBy: identity.userId });
       } catch {
