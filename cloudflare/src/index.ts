@@ -213,6 +213,7 @@ export default {
     if (!url.pathname.startsWith("/api/v1/")) return json({ error: "not_found" }, 404);
     const identity = await authenticate(request, env);
     if (!identity) return json({ error: "unauthorized" }, 401);
+    if (!env.DB) return json({ error: "database_not_configured" }, 503);
 
     if (request.method === "POST" && url.pathname === "/api/v1/ai/chat") {
       const normalized = await request.json().then(normalizeOpenConnectRequest).catch(() => null);
