@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 
-interface Env {
+export interface Env {
   DB: D1Database;
   ASSETS: R2Bucket;
   JOB_QUEUE: Queue;
@@ -102,7 +102,7 @@ async function authenticate(request: Request, env: Env): Promise<Identity | null
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ status: "ok", service: "fsmarketing-api", environment: env.APP_ENV || "unknown" });

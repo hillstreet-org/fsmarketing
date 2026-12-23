@@ -14,10 +14,11 @@
     "jose": "5.9.6"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "0.8.19",
+    "@cloudflare/vitest-plugin": "1.13.2",
     "@cloudflare/workers-types": "5.20261217.1",
     "typescript": "5.8.3",
-    "vitest": "2.1.9",
-    "wrangler": "4.54.0"
-  }
+    "vitest": "4.1.5",
+    "wrangler": "4.124.0"
+  },
+  "packageManager": "pnpm@12.30.1"
 }
