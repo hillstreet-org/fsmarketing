@@ -81,6 +81,12 @@ export function csvCell(value: unknown): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
+export function resolveTikTokTitle(value: unknown, author: unknown, videoId: string): string {
+  if (typeof value === "string" && value.trim()) return value.trim().slice(0, 180);
+  if (typeof author === "string" && author.trim()) return `TikTok video by ${author.trim().slice(0, 120)}`.slice(0, 180);
+  return `TikTok video ${videoId}`.slice(0, 180);
+}
+
 type JobRecord = { id: string; state: string };
 
 export async function createJobRecord(
@@ -278,10 +284,9 @@ export default {
       } catch {
         return json({ error: "tiktok_oembed_unavailable" }, 502);
       }
-      const title = typeof embed.title === "string" ? embed.title.trim().slice(0, 180) : "";
       const author = typeof embed.author_name === "string" ? embed.author_name.slice(0, 120) : "";
+      const title = resolveTikTokTitle(embed.title, author, parsed.videoId);
       const thumbnail = typeof embed.thumbnail_url === "string" && embed.thumbnail_url.startsWith("https://") ? embed.thumbnail_url.slice(0, 2048) : null;
-      if (!title) return json({ error: "tiktok_metadata_missing_title" }, 422);
       const id = crypto.randomUUID();
       const now = Math.floor(Date.now() / 1000);
       const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
