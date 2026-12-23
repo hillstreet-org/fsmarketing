@@ -27,6 +27,8 @@ The latest GitHub Actions runs failed before starting any job steps because the 
 
 Use the existing `cloudflare/` Worker package for the REST API and stateless Streamable HTTP MCP endpoint. Reuse the existing D1/R2/queue resources; do not create duplicate databases or change production DNS. Do not upload the Python server or Dockerfile to Pages. See [API_AND_MCP.md](API_AND_MCP.md) and the [migration specification](architecture/CLOUDFLARE_MIGRATION_SPEC.md).
 
+Cloudflare inventory verified 2026-12-24: the staging R2 bucket exists, and `fsmarketing-staging-jobs` exists but has no producer or consumer bindings. All ten account D1 slots are occupied, with no dedicated FSMarketing staging D1. Wrangler's staging dry-run confirms that D1 and queues are not configured for that environment. Do not bind production or another project's database into staging; staging deployment remains blocked until isolated database capacity is available.
+
 ## Secrets
 
 Use repository/environment secrets for Docker Hub username/access token, Cloudflare Worker credentials, Clerk Worker configuration, Open Connect, and Sentry. The existing Railway production secrets stay in Railway until the rollback window ends. Use a secret manager; never commit tokens.
