@@ -61,6 +61,25 @@ export function normalizeOptionalReference(value: unknown): string | null {
   return normalized.length ? normalized : null;
 }
 
+export function parseTikTokVideoUrl(value: unknown): { videoId: string; canonicalUrl: string } | null {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== "https:" || !["www.tiktok.com", "tiktok.com"].includes(url.hostname.toLowerCase())) return null;
+    const match = url.pathname.match(/^\/@[A-Za-z0-9._-]+\/video\/(\d+)\/?$/);
+    if (!match) return null;
+    return { videoId: match[1], canonicalUrl: `https://www.tiktok.com${url.pathname.replace(/\/$/, "")}` };
+  } catch {
+    return null;
+  }
+}
+
+export function csvCell(value: unknown): string {
+  let text = value === null || value === undefined ? "" : String(value);
+  if (/^[\\s]*[=+@\\-]/.test(text)) text = "'" + text;
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 type JobRecord = { id: string; state: string };
 
 export async function createJobRecord(
@@ -226,6 +245,65 @@ export default {
       }
     }
 
+    if (request.method === "POST" && url.pathname === "/api/v1/imports/tiktok") {
+      let body: { url?: unknown; rights_confirmed?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (body.rights_confirmed !== true) {
+        return json({ error: "rights_confirmation_required", message: "Confirm that you own this video or have permission to use it. This imports metadata only; it does not download the video." }, 422);
+      }
+      const parsed = parseTikTokVideoUrl(body.url);
+      if (!parsed) return json({ error: "unsupported_tiktok_url", message: "Use a public TikTok video URL in the format https://www.tiktok.com/@creator/video/123456789." }, 422);
+      const existing = await env.DB.prepare(
+        "SELECT id, title, review_state FROM products WHERE organization_id = ? AND source_type = 'tiktok_oembed' AND source_product_id = ?"
+      ).bind(identity.organizationId, parsed.videoId).first<{ id: string; title: string; review_state: string }>();
+      if (existing) return json({ product: existing, idempotent_replay: true });
+      let embed: Record<string, unknown>;
+      try {
+        const endpoint = new URL("https://www.tiktok.com/oembed");
+        endpoint.searchParams.set("url", parsed.canonicalUrl);
+        const response = await fetch(endpoint, { headers: { Accept: "application/json" }, redirect: "manual", signal: AbortSignal.timeout(8000) });
+        if (!response.ok) return json({ error: "tiktok_oembed_unavailable", upstream_status: response.status }, 502);
+        const payload = await response.json() as unknown;
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) return json({ error: "invalid_tiktok_metadata" }, 502);
+        embed = payload as Record<string, unknown>;
+      } catch {
+        return json({ error: "tiktok_oembed_unavailable" }, 502);
+      }
+      const title = typeof embed.title === "string" ? embed.title.trim().slice(0, 180) : "";
+      const author = typeof embed.author_name === "string" ? embed.author_name.slice(0, 120) : "";
+      const thumbnail = typeof embed.thumbnail_url === "string" && embed.thumbnail_url.startsWith("https://") ? embed.thumbnail_url.slice(0, 2048) : null;
+      if (!title) return json({ error: "tiktok_metadata_missing_title" }, 422);
+      const id = crypto.randomUUID();
+      const now = Math.floor(Date.now() / 1000);
+      const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
+      const provenance = { provider: "TikTok oEmbed", video_id: parsed.videoId, author_name: author, thumbnail_url: thumbnail, rights_confirmed: true, imported_at: now };
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO products (id, organization_id, source_type, source_product_id, canonical_url, title, description, provenance_json, review_state, created_at, updated_at) VALUES (?, ?, 'tiktok_oembed', ?, ?, ?, '', ?, 'needs_review', ?, ?)").bind(id, identity.organizationId, parsed.videoId, parsed.canonicalUrl, title, JSON.stringify(provenance), now, now),
+        env.DB.prepare("INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) VALUES (?, ?, ?, 'tiktok.metadata_imported', 'product', ?, ?, ?, ?)").bind(crypto.randomUUID(), identity.organizationId, identity.userId, id, requestId, JSON.stringify({ source_type: "tiktok_oembed", video_id: parsed.videoId }), now)
+      ]);
+      return json({ product: { id, title, source_type: "tiktok_oembed", canonical_url: parsed.canonicalUrl, author_name: author, thumbnail_url: thumbnail, review_state: "needs_review" }, media_downloaded: false }, 201);
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/v1/exports/products") {
+      const format = url.searchParams.get("format") || "json";
+      if (format !== "json" && format !== "csv") return json({ error: "unsupported_export_format" }, 422);
+      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 500), 1), 1000);
+      const result = await env.DB.prepare(
+        "SELECT id, source_type, source_product_id, canonical_url, title, description, provenance_json, review_state, created_at, updated_at FROM products WHERE organization_id = ? ORDER BY created_at DESC, id DESC LIMIT ?"
+      ).bind(identity.organizationId, limit).all<Record<string, unknown>>();
+      if (format === "json") {
+        return new Response(JSON.stringify({ products: result.results, count: result.results.length }), {
+          headers: { "Content-Type": "application/json; charset=utf-8", "Content-Disposition": "attachment; filename=fsmarketing-products.json", "Cache-Control": "no-store" }
+        });
+      }
+      const columns = ["id","source_type","source_product_id","canonical_url","title","description","provenance_json","review_state","created_at","updated_at"];
+      const rows = [columns.join(","), ...result.results.map((row) => columns.map((column) => csvCell(row[column])).join(","))];
+      return new Response(rows.join("\\r\\n"), {
+        headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": "attachment; filename=fsmarketing-products.csv", "Cache-Control": "no-store" }
+      });
+    }
+
     if (request.method === "GET" && url.pathname === "/api/v1/products") {
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 25), 1), 100);
       const result = await env.DB.prepare(
@@ -244,7 +322,7 @@ export default {
       const sourceProductId = normalizeOptionalReference(body.source_product_id);
       const canonicalUrl = normalizeOptionalReference(body.canonical_url);
       if (!title || title.length > 180 || description.length > 5000) return json({ error: "invalid_product_fields" }, 422);
-      if (!["user_supplied", "official_api", "permitted_feed"].includes(sourceType)) {
+      if (!["user_supplied", "official_api", "permitted_feed", "tiktok_oembed"].includes(sourceType)) {
         return json({ error: "unsupported_product_source" }, 422);
       }
       if (canonicalUrl) {
