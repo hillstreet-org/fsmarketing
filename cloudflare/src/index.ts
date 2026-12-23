@@ -300,7 +300,7 @@ export default {
       }
       const columns = ["id","source_type","source_product_id","canonical_url","title","description","provenance_json","review_state","created_at","updated_at"];
       const rows = [columns.join(","), ...result.results.map((row) => columns.map((column) => csvCell(row[column])).join(","))];
-      return new Response(rows.join("\\r\\n"), {
+      return new Response(rows.join(String.fromCharCode(13, 10)), {
         headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": "attachment; filename=fsmarketing-products.csv", "Cache-Control": "no-store" }
       });
     }
