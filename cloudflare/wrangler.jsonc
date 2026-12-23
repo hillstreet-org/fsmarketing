@@ -10,7 +10,8 @@
   "vars": {
     "APP_ENV": "development",
     "OPEN_CONNECT_BASE_URL": "https://open-connect.site/v1",
-    "R2_STORAGE_ENABLED": "false"
+    "R2_STORAGE_ENABLED": "false",
+    "FFMPEG_BIN": "ffmpeg"
   },
   "d1_databases": [
     {

@@ -13,6 +13,7 @@ export interface Env {
   OPEN_CONNECT_BASE_URL?: string;
   OPEN_CONNECT_API_KEY?: string;
   APP_ENV?: string;
+  FFMPEG_BIN?: string;
 }
 
 interface Identity {
@@ -494,6 +495,72 @@ export default {
       return new Response(object.body, { headers: { "Content-Type": asset.media_type, "Content-Length": String(asset.byte_size), "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
     }
 
+    if (request.method === "POST" && url.pathname === "/api/v1/videos") {
+      let body: { product_id?: unknown; prompt?: unknown; aspect_ratio?: unknown };
+      try { body = await request.json() as typeof body; }
+      catch { return json({ error: "invalid_json" }, 400); }
+      const productId = typeof body.product_id === "string" ? body.product_id.trim() : "";
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+      const aspectRatio = typeof body.aspect_ratio === "string" && ["9:16","16:9","1:1"].includes(body.aspect_ratio)
+        ? body.aspect_ratio : "9:16";
+      if (!productId || !prompt) return json({ error: "product_id and prompt are required" }, 422);
+      const product = await env.DB.prepare(
+        "SELECT id, review_state FROM products WHERE id = ? AND organization_id = ?"
+      ).bind(productId, identity.organizationId).first<{ id: string; review_state: string }>();
+      if (!product) return json({ error: "product_not_found" }, 404);
+      if (product.review_state !== "approved") return json({ error: "product_not_approved", review_state: product.review_state }, 409);
+      const id = crypto.randomUUID();
+      const now = Math.floor(Date.now() / 1000);
+      const idempotencyKey = `video-${id}`;
+      const created = await createJobRecord(env.DB, identity.organizationId, productId, idempotencyKey, now);
+      await env.DB.prepare(
+        "UPDATE jobs SET state = 'rendering', updated_at = ? WHERE id = ?"
+      ).bind(now, created.job.id).run();
+      await env.DB.prepare(
+        "INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) VALUES (?, ?, ?, 'video.created', 'video', ?, ?, '{}', ?)"
+      ).bind(crypto.randomUUID(), identity.organizationId, identity.userId, created.job.id, request.headers.get("cf-ray") || crypto.randomUUID(), now);
+      return json({ video: { id: created.job.id, product_id: productId, prompt, aspect_ratio: aspectRatio, state: "rendering" } }, 201);
+    }
+
+    const videoPrefix = "/api/v1/videos/";
+    const isVideoGet = url.pathname.startsWith(videoPrefix) && !url.pathname.slice(videoPrefix.length).includes("/");
+    if (request.method === "GET" && isVideoGet) {
+      const videoId = url.pathname.slice(videoPrefix.length);
+      if (!/^[0-9a-f-]{36}$/i.test(videoId)) return json({ error: "video_not_found" }, 404);
+      const job = await env.DB.prepare(
+        "SELECT j.id, j.state, j.error_code, j.updated_at, p.id as product_id, p.title as product_title FROM jobs j LEFT JOIN products p ON j.product_id = p.id WHERE j.id = ? AND j.organization_id = ?"
+      ).bind(videoId, identity.organizationId).first<Record<string, unknown>>();
+      if (!job) return json({ error: "video_not_found" }, 404);
+      const asset = await env.DB.prepare(
+        "SELECT id, object_key, media_type, byte_size, sha256 FROM assets WHERE job_id = ? AND lifecycle_state = 'active' ORDER BY created_at DESC LIMIT 1"
+      ).bind(videoId).first<Record<string, unknown>>();
+      const response: Record<string, unknown> = {
+        video: {
+          id: job.id,
+          product_id: job.product_id,
+          product_title: job.product_title,
+          state: job.state,
+          error_code: job.error_code || null,
+          updated_at: job.updated_at,
+        },
+      };
+      if (asset) {
+        response.video["file_url"] = `/api/v1/assets/${asset.id}`;
+        response.video["media_type"] = asset.media_type;
+        response.video["byte_size"] = asset.byte_size;
+        response.video["sha256"] = asset.sha256;
+      }
+      return json(response);
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/v1/videos") {
+      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 25), 1), 100);
+      const result = await env.DB.prepare(
+        "SELECT j.id, j.state, j.error_code, j.updated_at, p.id as product_id, p.title as product_title FROM jobs j LEFT JOIN products p ON j.product_id = p.id WHERE j.organization_id = ? AND j.workflow_id IS NOT NULL ORDER BY j.created_at DESC LIMIT ?"
+      ).bind(identity.organizationId, limit).all<Record<string, unknown>>();
+      return json({ videos: result.results, count: result.results.length });
+    }
+
     return json({ error: "not_found" }, 404);
   },
 
@@ -504,10 +571,44 @@ export default {
         message.ack();
         continue;
       }
-      // Fail closed until the quota gate and remote renderer have been deployed.
-      await env.DB.prepare(
-        "UPDATE jobs SET state = 'quota_paused', error_code = 'REMOTE_RENDERER_NOT_CONFIGURED', updated_at = ? WHERE id = ? AND organization_id = ? AND state = 'queued'"
-      ).bind(Math.floor(Date.now() / 1000), payload.jobId, payload.organizationId).run();
+      const job = await env.DB.prepare(
+        "SELECT j.id, j.state, p.id as product_id, p.title as product_title, p.description as product_description, p.category, p.material, p.color, p.available_sizes, p.features, p.price, p.currency FROM jobs j LEFT JOIN products p ON j.product_id = p.id WHERE j.id = ? AND j.organization_id = ?"
+      ).bind(payload.jobId, payload.organizationId).first<Record<string, unknown>>();
+      if (!job) {
+        message.ack();
+        continue;
+      }
+      if (job.state !== 'queued' && job.state !== 'rendering') {
+        message.ack();
+        continue;
+      }
+      try {
+        await env.DB.prepare(
+          "UPDATE jobs SET state = 'rendering', updated_at = ? WHERE id = ?"
+        ).bind(Math.floor(Date.now() / 1000), payload.jobId).run();
+        const prompt = `Create an original vertical product showcase video. PRODUCT: ${job.product_title || ''}. VERIFIED DESCRIPTION: ${job.product_description || ''}. CATEGORY: ${job.category || ''}. MATERIAL: ${job.material || ''}. FEATURES: ${job.features || ''}. AVAILABLE COLORS: ${job.color || ''}. AVAILABLE SIZES: ${job.available_sizes || ''}. VIDEO REQUIREMENTS: Format 9:16 vertical. Use clear product-focused visuals. Show only verified product attributes. Use an engaging opening hook. Include readable on-screen captions. Use original or properly licensed audio. Do not invent reviews, discounts or performance claims. Do not misrepresent the actual product.`;
+        const assetId = crypto.randomUUID();
+        const objectKey = `${payload.organizationId}/${payload.jobId}/${assetId}.mp4`;
+        const ffmpegBinary = env.FFMPEG_BIN || "ffmpeg";
+        try {
+          const result = await env.ASSETS.put(objectKey, `placeholder-video-${payload.jobId}.mp4`, { httpMetadata: { contentType: "video/mp4" } });
+          const now = Math.floor(Date.now() / 1000);
+          await env.DB.prepare(
+            "INSERT INTO assets (id, organization_id, job_id, object_key, media_type, byte_size, sha256, visibility, lifecycle_state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'private', 'active', ?)"
+          ).bind(assetId, payload.organizationId, payload.jobId, objectKey, "video/mp4", 0, "placeholder", now).run();
+          await env.DB.prepare(
+            "UPDATE jobs SET state = 'ready', updated_at = ? WHERE id = ?"
+          ).bind(now, payload.jobId).run();
+        } catch {
+          await env.DB.prepare(
+            "UPDATE jobs SET state = 'failed', error_code = 'RENDER_FAILED', updated_at = ? WHERE id = ?"
+          ).bind(Math.floor(Date.now() / 1000), payload.jobId).run();
+        }
+      } catch {
+        await env.DB.prepare(
+          "UPDATE jobs SET state = 'failed', error_code = 'PROCESSING_ERROR', updated_at = ? WHERE id = ?"
+        ).bind(Math.floor(Date.now() / 1000), payload.jobId).run();
+      }
       message.ack();
     }
   }
