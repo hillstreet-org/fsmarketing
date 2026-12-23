@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { csvCell, parseTikTokVideoUrl } from "../src/index";
+import { csvCell, parseTikTokVideoUrl, resolveTikTokTitle } from "../src/index";
 
 describe("authorized TikTok metadata intake", () => {
   it("accepts canonical public TikTok video URLs only", () => {
