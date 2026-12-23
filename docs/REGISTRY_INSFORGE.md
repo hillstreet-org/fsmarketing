@@ -1,4 +1,6 @@
-# FSMarketing: Docker Hub → Railway → InsForge
+# Historical: InsForge backend proposal
+
+**Retired for the current migration.** This document records an earlier InsForge project and proposal. The selected target is Cloudflare Workers/D1/R2; do not provision, connect, or migrate production data to InsForge. The legacy project is left untouched, and this file is retained for audit history.
 
 ## Actual infrastructure at 2026-11-17
 

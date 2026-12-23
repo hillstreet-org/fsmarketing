@@ -1,4 +1,10 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import {
+  AGENT_TOKEN_SCOPES,
+  createMcpRequestHandler,
+  type AgentTokenIdentity,
+  type AgentTokenScope,
+} from "./mcp";
 
 export interface Env {
   DB: D1Database;
@@ -203,17 +209,212 @@ async function authenticate(request: Request, env: Env): Promise<Identity | null
   }
 }
 
+function isAgentTokenScope(value: unknown): value is AgentTokenScope {
+  return typeof value === "string" && AGENT_TOKEN_SCOPES.includes(value as AgentTokenScope);
+}
+
+export async function digestAgentToken(token: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function authenticateAgentToken(request: Request, env: Env): Promise<AgentTokenIdentity | null> {
+  const token = request.headers.get("Authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+  if (!token || token.length > 256 || !env.DB) return null;
+  const tokenDigest = await digestAgentToken(token);
+  const row = await env.DB.prepare(
+    "SELECT id, organization_id, label, scopes_json, created_by FROM agent_tokens WHERE token_digest = ? AND revoked_at IS NULL AND expires_at > ?",
+  ).bind(tokenDigest, Math.floor(Date.now() / 1000)).first<{
+    id: string;
+    organization_id: string;
+    label: string;
+    scopes_json: string;
+    created_by: string;
+  }>();
+  if (!row) return null;
+
+  const parsedScopes: unknown = JSON.parse(row.scopes_json);
+  if (!Array.isArray(parsedScopes) || !parsedScopes.every(isAgentTokenScope)) {
+    throw new Error("invalid_agent_token_scopes");
+  }
+  return {
+    id: row.id,
+    organizationId: row.organization_id,
+    label: row.label,
+    createdBy: row.created_by,
+    scopes: parsedScopes,
+  };
+}
+
+function agentApiRequiredScope(method: string, pathname: string): AgentTokenScope | null {
+  if (method === "GET" && pathname === "/api/v1/jobs") return "jobs:read";
+  if (method === "POST" && pathname === "/api/v1/jobs") return "jobs:create";
+  const jobPrefix = "/api/v1/jobs/";
+  if (
+    method === "GET"
+    && pathname.startsWith(jobPrefix)
+    && !pathname.slice(jobPrefix.length).includes("/")
+  ) return "jobs:read";
+  return null;
+}
+
+function generateAgentToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  const encoded = btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+  return `fsm_${encoded}`;
+}
+
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health") {
       return json({ status: "ok", service: "fsmarketing-api", environment: env.APP_ENV || "unknown" });
     }
 
+    if (url.pathname === "/mcp") {
+      if (!env.DB) return json({ error: "database_not_configured" }, 503);
+      const agentToken = await authenticateAgentToken(request, env);
+      if (!agentToken) return json({ error: "unauthorized" }, 401);
+      if (!agentToken.scopes.includes("mcp:read")) {
+        return json({ error: "insufficient_scope", required_scope: "mcp:read" }, 403);
+      }
+      const handler = createMcpRequestHandler(env.DB, agentToken, createJobRecord);
+      return handler(request, env, ctx);
+    }
+
     if (!url.pathname.startsWith("/api/v1/")) return json({ error: "not_found" }, 404);
-    const identity = await authenticate(request, env);
-    if (!identity) return json({ error: "unauthorized" }, 401);
+    const clerkIdentity = await authenticate(request, env);
+    const agentToken = clerkIdentity ? null : await authenticateAgentToken(request, env);
+    if (!clerkIdentity && !agentToken) return json({ error: "unauthorized" }, 401);
     if (!env.DB) return json({ error: "database_not_configured" }, 503);
+    if (agentToken) {
+      const requiredScope = agentApiRequiredScope(request.method, url.pathname);
+      if (!requiredScope || !agentToken.scopes.includes(requiredScope)) {
+        return json({ error: "insufficient_scope", required_scope: requiredScope }, 403);
+      }
+    }
+    const identity: Identity = clerkIdentity || {
+      userId: agentToken!.createdBy,
+      organizationId: agentToken!.organizationId,
+      role: "agent",
+    };
+
+    if (request.method === "GET" && url.pathname === "/api/v1/agent-tokens") {
+      if (agentToken) return json({ error: "forbidden" }, 403);
+      const result = await env.DB.prepare(
+        "SELECT id, label, scopes_json, created_at, expires_at, revoked_at FROM agent_tokens WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100",
+      ).bind(identity.organizationId).all<{
+        id: string;
+        label: string;
+        scopes_json: string;
+        created_at: number;
+        expires_at: number;
+        revoked_at: number | null;
+      }>();
+      return json({
+        tokens: result.results.map((row) => ({
+          id: row.id,
+          label: row.label,
+          scopes: JSON.parse(row.scopes_json) as AgentTokenScope[],
+          created_at: row.created_at,
+          expires_at: row.expires_at,
+          revoked_at: row.revoked_at,
+        })),
+      });
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/v1/agent-tokens") {
+      if (agentToken) return json({ error: "forbidden" }, 403);
+      let body: unknown;
+      try { body = await request.json(); }
+      catch { return json({ error: "invalid_json" }, 400); }
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        return json({ error: "invalid_agent_token_request" }, 400);
+      }
+      const input = body as Record<string, unknown>;
+      const label = typeof input.label === "string" ? input.label.trim() : "";
+      const scopes = Array.isArray(input.scopes) ? input.scopes : [];
+      const expiresDays = input.expires_days === undefined ? 30 : input.expires_days;
+      if (
+        label.length < 2
+        || label.length > 80
+        || scopes.length < 2
+        || scopes.length > AGENT_TOKEN_SCOPES.length
+        || scopes.some((scope) => !isAgentTokenScope(scope))
+        || new Set(scopes).size !== scopes.length
+        || !scopes.includes("mcp:read")
+        || (!scopes.includes("jobs:read") && !scopes.includes("jobs:create"))
+        || typeof expiresDays !== "number"
+        || !Number.isInteger(expiresDays)
+        || expiresDays < 1
+        || expiresDays > 365
+      ) {
+        return json({ error: "invalid_agent_token_request" }, 422);
+      }
+
+      const token = generateAgentToken();
+      const id = crypto.randomUUID();
+      const now = Math.floor(Date.now() / 1000);
+      const expiresAt = now + expiresDays * 86400;
+      const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
+      const digest = await digestAgentToken(token);
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO agent_tokens (id, organization_id, label, token_digest, scopes_json, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ).bind(id, identity.organizationId, label, digest, JSON.stringify(scopes), identity.userId, now, expiresAt),
+        env.DB.prepare(
+          "INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) VALUES (?, ?, ?, 'agent_token.created', 'agent_token', ?, ?, ?, ?)",
+        ).bind(
+          crypto.randomUUID(),
+          identity.organizationId,
+          identity.userId,
+          id,
+          requestId,
+          JSON.stringify({ label, scopes, expires_at: expiresAt }),
+          now,
+        ),
+      ]);
+      return json({
+        id,
+        label,
+        token,
+        scopes,
+        created_at: now,
+        expires_at: expiresAt,
+        message: "Save this token securely; it will not be displayed again.",
+      }, 201);
+    }
+
+    const agentTokenPrefix = "/api/v1/agent-tokens/";
+    if (request.method === "DELETE" && url.pathname.startsWith(agentTokenPrefix)) {
+      if (agentToken) return json({ error: "forbidden" }, 403);
+      const tokenId = url.pathname.slice(agentTokenPrefix.length);
+      if (!/^[0-9a-f-]{36}$/i.test(tokenId) || tokenId.includes("/")) {
+        return json({ error: "agent_token_not_found" }, 404);
+      }
+      const now = Math.floor(Date.now() / 1000);
+      const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
+      const results = await env.DB.batch([
+        env.DB.prepare(
+          "UPDATE agent_tokens SET revoked_at = ? WHERE id = ? AND organization_id = ? AND revoked_at IS NULL",
+        ).bind(now, tokenId, identity.organizationId),
+        env.DB.prepare(
+          "INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) SELECT ?, ?, ?, 'agent_token.revoked', 'agent_token', ?, ?, '{}', ? WHERE changes() > 0",
+        ).bind(crypto.randomUUID(), identity.organizationId, identity.userId, tokenId, requestId, now),
+      ]);
+      if (Number(results[0]?.meta.changes || 0) > 0) {
+        return json({ revoked: true, already_revoked: false });
+      }
+      const existing = await env.DB.prepare(
+        "SELECT id FROM agent_tokens WHERE id = ? AND organization_id = ?",
+      ).bind(tokenId, identity.organizationId).first<{ id: string }>();
+      return existing
+        ? json({ revoked: true, already_revoked: true })
+        : json({ error: "agent_token_not_found" }, 404);
+    }
 
     if (request.method === "POST" && url.pathname === "/api/v1/ai/chat") {
       const normalized = await request.json().then(normalizeOpenConnectRequest).catch(() => null);
@@ -396,6 +597,20 @@ export default {
         "SELECT id, product_id, state, attempts, error_code, created_at, updated_at FROM jobs WHERE organization_id = ? ORDER BY created_at DESC LIMIT ?"
       ).bind(identity.organizationId, limit).all();
       return json({ jobs: result.results });
+    }
+
+    const jobPrefix = "/api/v1/jobs/";
+    if (
+      request.method === "GET"
+      && url.pathname.startsWith(jobPrefix)
+      && !url.pathname.slice(jobPrefix.length).includes("/")
+    ) {
+      const jobId = url.pathname.slice(jobPrefix.length);
+      if (!/^[0-9a-f-]{36}$/i.test(jobId)) return json({ error: "job_not_found" }, 404);
+      const job = await env.DB.prepare(
+        "SELECT id, product_id, state, attempts, error_code, created_at, updated_at FROM jobs WHERE id = ? AND organization_id = ?",
+      ).bind(jobId, identity.organizationId).first();
+      return job ? json({ job }) : json({ error: "job_not_found" }, 404);
     }
 
     if (request.method === "POST" && url.pathname === "/api/v1/jobs") {
