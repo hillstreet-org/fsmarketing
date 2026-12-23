@@ -77,7 +77,7 @@ export function parseTikTokVideoUrl(value: unknown): { videoId: string; canonica
 export function csvCell(value: unknown): string {
   let text = value === null || value === undefined ? "" : String(value);
   const first = text.trimStart()[0];
-  if (["=", "+", "-", "@"].includes(first)) text = "'" + text;
+  if (first && ["=", "+", "-", "@"].includes(first)) text = "'" + text;
   return `"${text.replace(/"/g, '""')}"`;
 }
 
@@ -323,7 +323,7 @@ export default {
       const sourceProductId = normalizeOptionalReference(body.source_product_id);
       const canonicalUrl = normalizeOptionalReference(body.canonical_url);
       if (!title || title.length > 180 || description.length > 5000) return json({ error: "invalid_product_fields" }, 422);
-      if (!["user_supplied", "official_api", "permitted_feed", "tiktok_oembed"].includes(sourceType)) {
+      if (!["user_supplied", "official_api", "permitted_feed"].includes(sourceType)) {
         return json({ error: "unsupported_product_source" }, 422);
       }
       if (canonicalUrl) {
