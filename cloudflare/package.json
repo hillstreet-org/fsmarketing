@@ -11,7 +11,8 @@
     "types": "wrangler types"
   },
   "dependencies": {
-    "jose": "5.9.6"
+    "jose": "5.9.6",
+    "@clerk/mcp-tools": "^1.0.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.13.2",
