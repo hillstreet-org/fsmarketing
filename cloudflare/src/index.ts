@@ -247,18 +247,25 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/api/v1/imports/tiktok") {
-      let body: { url?: unknown; rights_confirmed?: unknown };
-      try { body = await request.json() as typeof body; }
+      let parsedBody: unknown;
+      try { parsedBody = await request.json(); }
       catch { return json({ error: "invalid_json" }, 400); }
+      if (!parsedBody || typeof parsedBody !== "object" || Array.isArray(parsedBody)) {
+        return json({ error: "invalid_json" }, 400);
+      }
+      const body = parsedBody as { url?: unknown; rights_confirmed?: unknown };
       if (body.rights_confirmed !== true) {
         return json({ error: "rights_confirmation_required", message: "Confirm that you own this video or have permission to use it. This imports metadata only; it does not download the video." }, 422);
       }
       const parsed = parseTikTokVideoUrl(body.url);
       if (!parsed) return json({ error: "unsupported_tiktok_url", message: "Use a public TikTok video URL in the format https://www.tiktok.com/@creator/video/123456789." }, 422);
       const existing = await env.DB.prepare(
-        "SELECT id, title, review_state FROM products WHERE organization_id = ? AND source_type = 'tiktok_oembed' AND source_product_id = ?"
-      ).bind(identity.organizationId, parsed.videoId).first<{ id: string; title: string; review_state: string }>();
-      if (existing) return json({ product: existing, idempotent_replay: true });
+        "SELECT id, source_type, source_product_id, canonical_url, title, description, provenance_json, review_state, created_at, updated_at FROM products WHERE organization_id = ? AND source_type = 'tiktok_oembed' AND source_product_id = ?"
+      ).bind(identity.organizationId, parsed.videoId).first<Record<string, unknown>>();
+      if (existing) {
+        const provenance = typeof existing.provenance_json === "string" ? JSON.parse(existing.provenance_json) as Record<string, unknown> : {};
+        return json({ product: { ...existing, author_name: provenance.author_name || "", thumbnail_url: provenance.thumbnail_url || null }, media_downloaded: false, idempotent_replay: true });
+      }
       let embed: Record<string, unknown>;
       try {
         const endpoint = new URL("https://www.tiktok.com/oembed");
@@ -280,16 +287,24 @@ export default {
       const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
       const provenance = { provider: "TikTok oEmbed", video_id: parsed.videoId, author_name: author, thumbnail_url: thumbnail, rights_confirmed: true, imported_at: now };
       await env.DB.batch([
-        env.DB.prepare("INSERT INTO products (id, organization_id, source_type, source_product_id, canonical_url, title, description, provenance_json, review_state, created_at, updated_at) VALUES (?, ?, 'tiktok_oembed', ?, ?, ?, '', ?, 'needs_review', ?, ?)").bind(id, identity.organizationId, parsed.videoId, parsed.canonicalUrl, title, JSON.stringify(provenance), now, now),
-        env.DB.prepare("INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) VALUES (?, ?, ?, 'tiktok.metadata_imported', 'product', ?, ?, ?, ?)").bind(crypto.randomUUID(), identity.organizationId, identity.userId, id, requestId, JSON.stringify({ source_type: "tiktok_oembed", video_id: parsed.videoId }), now)
+        env.DB.prepare("INSERT OR IGNORE INTO products (id, organization_id, source_type, source_product_id, canonical_url, title, description, provenance_json, review_state, created_at, updated_at) VALUES (?, ?, 'tiktok_oembed', ?, ?, ?, '', ?, 'needs_review', ?, ?)").bind(id, identity.organizationId, parsed.videoId, parsed.canonicalUrl, title, JSON.stringify(provenance), now, now),
+        env.DB.prepare("INSERT INTO audit_events (id, organization_id, actor_id, action, target_type, target_id, request_id, metadata_json, created_at) SELECT ?, ?, ?, 'tiktok.metadata_imported', 'product', ?, ?, ?, ? WHERE changes() > 0").bind(crypto.randomUUID(), identity.organizationId, identity.userId, id, requestId, JSON.stringify({ source_type: "tiktok_oembed", video_id: parsed.videoId }), now)
       ]);
-      return json({ product: { id, title, source_type: "tiktok_oembed", canonical_url: parsed.canonicalUrl, author_name: author, thumbnail_url: thumbnail, review_state: "needs_review" }, media_downloaded: false }, 201);
+      const saved = await env.DB.prepare(
+        "SELECT id, source_type, source_product_id, canonical_url, title, description, provenance_json, review_state, created_at, updated_at FROM products WHERE organization_id = ? AND source_type = 'tiktok_oembed' AND source_product_id = ?"
+      ).bind(identity.organizationId, parsed.videoId).first<Record<string, unknown>>();
+      if (!saved) return json({ error: "import_persistence_failed" }, 500);
+      const savedProvenance = typeof saved.provenance_json === "string" ? JSON.parse(saved.provenance_json) as Record<string, unknown> : {};
+      return json({ product: { ...saved, author_name: savedProvenance.author_name || "", thumbnail_url: savedProvenance.thumbnail_url || null }, media_downloaded: false, idempotent_replay: saved.id !== id }, saved.id === id ? 201 : 200);
     }
 
     if (request.method === "GET" && url.pathname === "/api/v1/exports/products") {
       const format = url.searchParams.get("format") || "json";
       if (format !== "json" && format !== "csv") return json({ error: "unsupported_export_format" }, 422);
-      const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 500), 1), 1000);
+      const requestedLimit = Number(url.searchParams.get("limit") || 500);
+      const limit = Number.isFinite(requestedLimit) && Number.isInteger(requestedLimit)
+        ? Math.min(Math.max(requestedLimit, 1), 1000)
+        : 500;
       const result = await env.DB.prepare(
         "SELECT id, source_type, source_product_id, canonical_url, title, description, provenance_json, review_state, created_at, updated_at FROM products WHERE organization_id = ? ORDER BY created_at DESC, id DESC LIMIT ?"
       ).bind(identity.organizationId, limit).all<Record<string, unknown>>();
