@@ -76,7 +76,7 @@ export function parseTikTokVideoUrl(value: unknown): { videoId: string; canonica
 
 export function csvCell(value: unknown): string {
   let text = value === null || value === undefined ? "" : String(value);
-  if (/^[\\s]*[=+@\\-]/.test(text)) text = "'" + text;
+  if (/^\\s*[=+\\-@]/.test(text)) text = "'" + text;
   return `"${text.replace(/"/g, '""')}"`;
 }
 
