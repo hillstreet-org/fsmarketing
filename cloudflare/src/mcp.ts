@@ -19,7 +19,7 @@ type CreateJobRecord = (
   productId: string | null,
   idempotencyKey: string,
   now: number,
-) => Promise<{ job: { id: string; state: string }; idempotentReplay: boolean }>;
+) => Promise<{ job: { id: string; state: string }; idempotentReplay: boolean; conflict: boolean }>;
 
 function textResult(value: unknown, isError = false) {
   return {
@@ -94,11 +94,14 @@ export function createMcpRequestHandler(
             idempotency_key,
             Math.floor(Date.now() / 1000),
           );
+          if (created.conflict) return textResult({ error: "idempotency_key_conflict" }, true);
           return textResult({
             job: created.job,
             idempotent_replay: created.idempotentReplay,
             rendering: "paused",
-            next_step: "An owner/admin must approve this job. Rendering is unavailable until the remote renderer is configured.",
+            next_step: created.job.state === "awaiting_approval"
+              ? "An owner/admin must approve this job. Rendering is unavailable until the remote renderer is configured."
+              : `The job is ${created.job.state}. Rendering is unavailable until the remote renderer is configured.`,
           });
         },
       );

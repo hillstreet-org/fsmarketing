@@ -23,7 +23,7 @@ An existing Clerk owner/admin creates tokens with `POST /api/v1/agent-tokens` us
 }
 ```
 
-Supported scopes are `mcp:read`, `jobs:read`, and `jobs:create`. A token must include `mcp:read` and at least one job scope. The raw token is returned once; only its SHA-256 digest is stored in D1. `GET /api/v1/agent-tokens` lists metadata, and `DELETE /api/v1/agent-tokens/{id}` revokes a token. Both operations are organization-scoped and audited.
+Supported scopes are `mcp:read`, `jobs:read`, and `jobs:create`. A token must include `mcp:read` and at least one job scope. The raw token is returned once; only its SHA-256 digest is stored in D1. `GET /api/v1/agent-tokens` lists active-token metadata by default; use `include_history=true` to include revoked and expired records. Results are paginated with `limit` (1–100) and the returned `next_cursor`. `DELETE /api/v1/agent-tokens/{id}` revokes a token. Token creation and first-time revocation are organization-scoped and audited; listing and repeat revocation are not mutations and do not create audit events.
 
 Use the token as `Authorization: Bearer <token>`. REST agent tokens are limited to `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}`, and `POST /api/v1/jobs`; all other REST operations require an authorized Clerk session.
 
@@ -32,7 +32,7 @@ Use the token as `Authorization: Bearer <token>`. REST agent tokens are limited 
 Connect an MCP client to `<worker-url>/mcp` using the same bearer token over Streamable HTTP:
 
 - `list_jobs` and `get_job` require `jobs:read`.
-- `request_video_generation` requires `jobs:create`, an approved `product_id`, and a unique `idempotency_key`.
+- `request_video_generation` requires `jobs:create`, an approved `product_id`, and an `idempotency_key`. Reusing a key for a different product returns `idempotency_key_conflict`; replaying the same request reports the saved job state.
 
 Job requests are tenant-scoped and remain `awaiting_approval` until a human owner/admin approves them. The remote renderer is not configured; the queue consumer remains fail-closed and no MCP tool claims that a video has been rendered.
 

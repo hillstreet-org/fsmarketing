@@ -101,20 +101,24 @@ export async function createJobRecord(
   productId: string | null,
   idempotencyKey: string,
   now: number,
-): Promise<{ job: JobRecord; idempotentReplay: boolean }> {
+): Promise<{ job: JobRecord; idempotentReplay: boolean; conflict: boolean }> {
   const id = crypto.randomUUID();
   const inserted = await db.prepare(
     "INSERT OR IGNORE INTO jobs (id, organization_id, product_id, state, idempotency_key, created_at, updated_at) VALUES (?, ?, ?, 'awaiting_approval', ?, ?, ?)",
   ).bind(id, organizationId, productId, idempotencyKey, now, now).run();
   if (Number(inserted.meta.changes || 0) > 0) {
-    return { job: { id, state: "awaiting_approval" }, idempotentReplay: false };
+    return { job: { id, state: "awaiting_approval" }, idempotentReplay: false, conflict: false };
   }
 
   const existing = await db.prepare(
-    "SELECT id, state FROM jobs WHERE organization_id = ? AND idempotency_key = ?",
-  ).bind(organizationId, idempotencyKey).first<JobRecord>();
+    "SELECT id, state, product_id FROM jobs WHERE organization_id = ? AND idempotency_key = ?",
+  ).bind(organizationId, idempotencyKey).first<JobRecord & { product_id: string | null }>();
   if (!existing) throw new Error("job_insert_not_applied");
-  return { job: existing, idempotentReplay: true };
+  return {
+    job: { id: existing.id, state: existing.state },
+    idempotentReplay: true,
+    conflict: existing.product_id !== productId,
+  };
 }
 
 export async function approveJobAtomically(
@@ -213,6 +217,16 @@ function isAgentTokenScope(value: unknown): value is AgentTokenScope {
   return typeof value === "string" && AGENT_TOKEN_SCOPES.includes(value as AgentTokenScope);
 }
 
+function parseAgentTokenScopes(scopesJson: string): AgentTokenScope[] | null {
+  let scopes: unknown;
+  try {
+    scopes = JSON.parse(scopesJson);
+  } catch {
+    return null;
+  }
+  return Array.isArray(scopes) && scopes.every(isAgentTokenScope) ? scopes : null;
+}
+
 export async function digestAgentToken(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -233,16 +247,17 @@ async function authenticateAgentToken(request: Request, env: Env): Promise<Agent
   }>();
   if (!row) return null;
 
-  const parsedScopes: unknown = JSON.parse(row.scopes_json);
-  if (!Array.isArray(parsedScopes) || !parsedScopes.every(isAgentTokenScope)) {
-    throw new Error("invalid_agent_token_scopes");
+  const scopes = parseAgentTokenScopes(row.scopes_json);
+  if (!scopes) {
+    console.error("Invalid scope metadata for agent token", { tokenId: row.id });
+    return null;
   }
   return {
     id: row.id,
     organizationId: row.organization_id,
     label: row.label,
     createdBy: row.created_by,
-    scopes: parsedScopes,
+    scopes,
   };
 }
 
@@ -265,6 +280,39 @@ function generateAgentToken(): string {
     .replace(/\//g, "_")
     .replace(/=+$/g, "");
   return `fsm_${encoded}`;
+}
+
+interface AgentTokenCursor {
+  createdAt: number;
+  id: string;
+}
+
+function encodeAgentTokenCursor(createdAt: number, id: string): string {
+  return btoa(JSON.stringify({ created_at: createdAt, id }))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function parseAgentTokenCursor(value: string | null): AgentTokenCursor | null {
+  if (!value || value.length > 512) return null;
+  try {
+    const padded = value.replace(/-/g, "+").replace(/_/g, "/")
+      + "=".repeat((4 - value.length % 4) % 4);
+    const decoded: unknown = JSON.parse(atob(padded));
+    if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) return null;
+    const cursor = decoded as Record<string, unknown>;
+    if (
+      typeof cursor.created_at !== "number"
+      || !Number.isSafeInteger(cursor.created_at)
+      || cursor.created_at < 0
+      || typeof cursor.id !== "string"
+      || !/^[0-9a-f-]{36}$/i.test(cursor.id)
+    ) return null;
+    return { createdAt: cursor.created_at, id: cursor.id };
+  } catch {
+    return null;
+  }
 }
 
 export default {
@@ -304,9 +352,37 @@ export default {
 
     if (request.method === "GET" && url.pathname === "/api/v1/agent-tokens") {
       if (agentToken) return json({ error: "forbidden" }, 403);
+      const rawLimit = url.searchParams.get("limit");
+      const limit = rawLimit === null ? 100 : Number(rawLimit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+        return json({ error: "invalid_limit" }, 422);
+      }
+      const includeHistory = url.searchParams.get("include_history") ?? "false";
+      if (includeHistory !== "true" && includeHistory !== "false") {
+        return json({ error: "invalid_include_history" }, 422);
+      }
+      const rawCursor = url.searchParams.get("cursor");
+      const cursor = parseAgentTokenCursor(rawCursor);
+      if (rawCursor !== null && !cursor) return json({ error: "invalid_cursor" }, 400);
+
+      const now = Math.floor(Date.now() / 1000);
+      const clauses = ["organization_id = ?"];
+      const bindings: (string | number)[] = [identity.organizationId];
+      if (includeHistory === "false") {
+        clauses.push("revoked_at IS NULL", "expires_at > ?");
+        bindings.push(now);
+      }
+      if (cursor) {
+        clauses.push("(created_at < ? OR (created_at = ? AND id < ?))");
+        bindings.push(cursor.createdAt, cursor.createdAt, cursor.id);
+      }
       const result = await env.DB.prepare(
-        "SELECT id, label, scopes_json, created_at, expires_at, revoked_at FROM agent_tokens WHERE organization_id = ? ORDER BY created_at DESC LIMIT 100",
-      ).bind(identity.organizationId).all<{
+        `SELECT id, label, scopes_json, created_at, expires_at, revoked_at
+         FROM agent_tokens
+         WHERE ${clauses.join(" AND ")}
+         ORDER BY created_at DESC, id DESC
+         LIMIT ?`,
+      ).bind(...bindings, limit + 1).all<{
         id: string;
         label: string;
         scopes_json: string;
@@ -314,15 +390,35 @@ export default {
         expires_at: number;
         revoked_at: number | null;
       }>();
-      return json({
-        tokens: result.results.map((row) => ({
+      const page = result.results.slice(0, limit);
+      const tokens: Array<{
+        id: string;
+        label: string;
+        scopes: AgentTokenScope[];
+        created_at: number;
+        expires_at: number;
+        revoked_at: number | null;
+      }> = [];
+      for (const row of page) {
+        const scopes = parseAgentTokenScopes(row.scopes_json);
+        if (!scopes) {
+          console.error("Invalid scope metadata for agent token", { tokenId: row.id });
+          return json({ error: "agent_token_metadata_invalid" }, 500);
+        }
+        tokens.push({
           id: row.id,
           label: row.label,
-          scopes: JSON.parse(row.scopes_json) as AgentTokenScope[],
+          scopes,
           created_at: row.created_at,
           expires_at: row.expires_at,
           revoked_at: row.revoked_at,
-        })),
+        });
+      }
+      const hasMore = result.results.length > limit;
+      const last = page.at(-1);
+      return json({
+        tokens,
+        next_cursor: hasMore && last ? encodeAgentTokenCursor(last.created_at, last.id) : null,
       });
     }
 
@@ -636,6 +732,7 @@ export default {
       }
       const now = Math.floor(Date.now() / 1000);
       const created = await createJobRecord(env.DB, identity.organizationId, productId, idempotencyKey, now);
+      if (created.conflict) return json({ error: "idempotency_key_conflict" }, 409);
       return json({ job: created.job, idempotent_replay: created.idempotentReplay }, created.idempotentReplay ? 200 : 202);
     }
 
