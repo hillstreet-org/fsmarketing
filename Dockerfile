@@ -3,7 +3,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg espeak-n
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY main.py storage.py admin_api.py monitoring.py clerk_auth.py studio.html ./
+COPY main.py storage.py admin_api.py monitoring.py clerk_auth.py mcp_clerk_auth.py studio.html ./
 ENV PYTHONUNBUFFERED=1 DATA_DIR=/data PORT=8080
 RUN mkdir -p /data
 EXPOSE 8080
