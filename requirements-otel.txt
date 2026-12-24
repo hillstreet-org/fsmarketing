@@ -29,4 +29,4 @@ opentelemetry-proto==1.41.1
 opentelemetry-sdk==1.41.1
 opentelemetry-semantic-conventions==0.62b1
 opentelemetry-util-http==0.62b1
-protobuf==6.33.6
+protobuf==7.37.1
