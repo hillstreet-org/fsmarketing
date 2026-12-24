@@ -8,9 +8,9 @@
   ],
   "workers_dev": true,
   "vars": {
-    "APP_ENV": "development",
+    "APP_ENV": "production",
     "OPEN_CONNECT_BASE_URL": "https://open-connect.site/v1",
-    "R2_STORAGE_ENABLED": "false",
+    "R2_STORAGE_ENABLED": "true",
     "FFMPEG_BIN": "ffmpeg",
     "CLERK_ISSUER": "https://clerk.fsmarketing.pro",
     "CLERK_JWKS_URL": "https://clerk.fsmarketing.pro/.well-known/jwks.json",
@@ -52,7 +52,7 @@
       "vars": {
         "APP_ENV": "staging",
         "OPEN_CONNECT_BASE_URL": "https://open-connect.site/v1",
-        "R2_STORAGE_ENABLED": "false",
+        "R2_STORAGE_ENABLED": "true",
         "CLERK_ISSUER": "https://clerk.fsmarketing.pro",
         "CLERK_JWKS_URL": "https://clerk.fsmarketing.pro/.well-known/jwks.json",
         "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro"
@@ -66,5 +66,23 @@
       "preview_urls": false
     }
   },
-  "preview_urls": false
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "api.fsmarketing.pro", "custom_domain": true },
+    { "pattern": "mcp.fsmarketing.pro", "custom_domain": true }
+  ],
+  "observability": {
+    "traces": {
+      "enabled": true,
+      "destinations": ["clickstack-traces"],
+      "head_sampling_rate": 0.1,
+      "persist": false
+    },
+    "logs": {
+      "enabled": true,
+      "destinations": ["clickstack-logs"],
+      "head_sampling_rate": 1,
+      "persist": false
+    }
+  }
 }
