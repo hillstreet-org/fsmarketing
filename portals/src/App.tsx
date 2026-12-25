@@ -1,3 +1,4 @@
+import Landing from './Landing'
 import {
   SignIn,
   SignUp,
@@ -163,10 +164,7 @@ function CustomerPortal() {
   return (
     <Shell title="Client / Customer Portal" subtitle="fsmarketing.pro">
       <Show when="signed-out">
-        {showSignUp ? <SignUp signInUrl="/sign-in" /> : <SignIn signUpUrl="/sign-up" />}
-        <p style={{ marginTop: 24, color: '#64748b', fontSize: 14 }}>
-          Enterprise customers: sign in to manage your organization, invite teammates, and access FSMarketing.
-        </p>
+        {showSignUp ? <SignUp signInUrl="/sign-in" /> : <Landing />}
       </Show>
       <Show when="signed-in">
         <CustomerGuard />

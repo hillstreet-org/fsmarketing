@@ -1,6 +1,6 @@
 fastapi==0.115.12
 uvicorn==0.34.2
-python-multipart==0.0.20
+python-multipart==0.0.37
 Pillow==11.2.1
 sentry-sdk[fastapi]==2.77.0
 psycopg[binary]==3.2.9
