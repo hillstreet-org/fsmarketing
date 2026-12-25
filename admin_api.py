@@ -256,14 +256,17 @@ def install(app, connect, authorize):
     @app.post("/mcp")
     async def mcp(req:Request):
         start=time.time()
-        payload=None
+        user_id=None
+        # Accept scoped oa_ API tokens, then Clerk OAuth JWTs.
         try:
-            payload=await require_mcp_bearer(req)
-        except HTTPException as exc:
-            # Report failed auth attempt
-            await report_mcp_activity("mcp.call", None, False, int((time.time()-start)*1000), exc.detail)
-            raise
-        user_id = payload.get("sub") if isinstance(payload, dict) else None
+            require_bearer(req,"mcp:read")
+        except HTTPException:
+            try:
+                payload=await require_mcp_bearer(req)
+                user_id=payload.get("sub") if isinstance(payload,dict) else None
+            except HTTPException as exc:
+                await report_mcp_activity("mcp.call", None, False, int((time.time()-start)*1000), exc.detail)
+                raise
 
         body=await req.json()
         if not isinstance(body,dict):
