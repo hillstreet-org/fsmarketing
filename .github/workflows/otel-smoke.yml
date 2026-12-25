@@ -15,4 +15,4 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt -r requirements-otel.txt
       - name: OpenTelemetry import smoke test
-        run: python -c "from opentelemetry.sdk._logs import LoggingHandler; import hyperdx.opentelemetry; print('otel ok')"
+        run: python -c "from opentelemetry.sdk.logs import LoggingHandler; import hyperdx.opentelemetry; print('otel ok')"
