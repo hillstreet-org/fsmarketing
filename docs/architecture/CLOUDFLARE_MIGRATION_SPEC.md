@@ -1,6 +1,6 @@
 # FSMarketing Cloudflare Migration Specification
 
-**Status:** implementation baseline on `feat/cloudflare-migration-foundation`  
+**Status:** staged migration foundation; Worker remains undeployed
 **Source of truth:** `hillstreet-org/fsmarketing`  
 **Production remains:** Railway FastAPI renderer and its persistent `/data` volume until cutover gates pass.  
 **Spend policy:** USD 0 authorized spend; no paid fallback, no automatic upgrades, no unapproved purchases.
@@ -13,6 +13,7 @@
 - Keep FFmpeg outside Workers. Use an explicitly dispatched, quota-gated GitHub-hosted Actions runner as the temporary remote renderer.
 - Integrate Open Connect as the model/provider gateway and Street Agentic AI as the orchestration layer through versioned adapters.
 - Preserve Clerk authorization, auditability, privacy, and existing user-facing workflows.
+- Provide organization-scoped, expiring agent tokens and a stateless Streamable HTTP MCP endpoint for job intake and status.
 - Support compliant product research and creative production from permitted product/catalog sources; require review of product claims and rights.
 - Keep all jobs paused when a free quota, credential, approval, or provider limit is unavailable.
 
@@ -42,6 +43,7 @@
 - Created queues `fsmarketing-jobs` and `fsmarketing-jobs-dlq`, each with 24-hour retention. The Worker consumer is not deployed yet.
 - Applied and verified migration `0001_initial` to `fsmarketing-db`; tables now include `products`, `jobs`, `assets`, `approvals`, `audit_events`, and `schema_migrations`.
 - No Worker deployment, DNS change, R2 object write, Railway change, or production traffic cutover has occurred.
+- Resource names were rechecked on 2026-12-24. A read-only D1 query was blocked with Cloudflare error 7500 because the daily free-tier row-read limit was exhausted; current remote migration/schema state could not be revalidated. Do not apply a new migration until the quota resets and the migration list is checked.
 
 ## 3. Durable data model
 
@@ -89,6 +91,7 @@ Terminal states: `failed`, `cancelled`, `quota_paused`, `needs_review`.
 
 ### Phase B — API and storage
 - Implement Worker endpoints and Clerk verification.
+- Implement hashed, expiring agent tokens, narrowly scoped REST access, and stateless Streamable HTTP MCP tools.
 - Implement R2 upload/download with signed, short-lived grants.
 - Add D1 repository adapter and integration tests.
 - Build import/export tools for SQLite data and filesystem assets; preserve source IDs and checksums.
@@ -115,6 +118,7 @@ Terminal states: `failed`, `cancelled`, `quota_paused`, `needs_review`.
 
 - [ ] Existing Railway service and volume remain unchanged.
 - [ ] Worker health and auth tests pass.
+- [ ] MCP initialization, tool listing, tenant-scoped job access, token expiry/revocation, and approval gating pass.
 - [ ] D1 migration is repeatable and schema versioned.
 - [ ] R2 upload/download checksums match.
 - [ ] Clerk owner/admin authorization is verified server-side; no client role trust.
@@ -134,6 +138,7 @@ Terminal states: `failed`, `cancelled`, `quota_paused`, `needs_review`.
 
 Cloudflare: existing D1 database `fsmarketing-db` (APAC), existing R2 Standard bucket `fsmarketing-os` (APAC), Worker deployment token, queue bindings after queue resources are provisioned. Do not provision additional D1 databases; the account is already at the Workers Free limit of 10 databases.  
 Clerk: instance issuer/JWKS configuration and authorized parties.  
+Agent MCP: issue tokens through the Clerk-admin-protected `/api/v1/agent-tokens` endpoint; store only SHA-256 digests in D1; require `mcp:read` plus a job scope; tokens expire within 1–365 days and can be revoked.
 Open Connect: `OPEN_CONNECT_BASE_URL=https://open-connect.site/v1` and a scoped server-only `OPEN_CONNECT_API_KEY` with `models:invoke`. The API key is not yet provisioned in this Worker.  
 Street Agentic AI: orchestrator endpoint and scoped service credential.  
 GitHub runner: scoped GitHub App or fine-grained token for workflow dispatch; callback authentication secret.  
