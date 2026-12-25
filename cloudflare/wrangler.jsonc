@@ -68,6 +68,8 @@
   },
   "preview_urls": false,
   "routes": [
+    { "pattern": "fsmarketing.pro", "custom_domain": true },
+    { "pattern": "www.fsmarketing.pro", "custom_domain": true },
     { "pattern": "api.fsmarketing.pro", "custom_domain": true },
     { "pattern": "mcp.fsmarketing.pro", "custom_domain": true }
   ],
