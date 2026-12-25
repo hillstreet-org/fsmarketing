@@ -26,7 +26,7 @@ jobs:
           python -m pip install -r requirements.txt pytest pytest-asyncio httpx
           python -m compileall -q main.py storage.py clerk_auth.py mcp_clerk_auth.py
           python -m pytest -q tests/
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Build image and smoke test before publishing
         run: |
           docker build --tag open-affiliate:prepublish .
@@ -66,7 +66,7 @@ jobs:
           password: ${{ env.DOCKERHUB_TOKEN }}
       - name: Build and push image
         if: steps.credentials.outputs.configured == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
