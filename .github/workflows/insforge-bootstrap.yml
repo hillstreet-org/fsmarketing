@@ -48,7 +48,7 @@ jobs:
       - name: Run InsForge CLI in the actual repository checkout
         run: bash scripts/insforge_bootstrap.sh
       - name: Upload safe setup report and generated AGENTS instructions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: insforge-bootstrap-report
           path: |
