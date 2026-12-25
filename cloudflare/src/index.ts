@@ -323,6 +323,13 @@ export default {
       return json({ status: "ok", service: "fsmarketing-api", environment: env.APP_ENV || "unknown" });
     }
 
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response(
+        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>FSMarketing</title><style>body{font-family:system-ui,sans-serif;margin:0;background:#0f172a;color:#e2e8f0;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh} h1{font-size:2.5rem;margin:0} p{color:#94a3b8;font-size:1.125rem;margin-top:.5rem} .row{display:flex;gap:12px;margin-top:1.5rem} a{display:inline-block;padding:10px 20px;border-radius:8px;border:1px solid #cbd5e1;text-decoration:none;color:#e2e8f0;font-size:1rem} a.primary{background:#0f172a;border-color:#0f172a;color:#fff} a:hover{filter:brightness(1.1)} .sub{margin-top:2rem;color:#64748b;font-size:.875rem}</style></head><body><h1>FSMarketing</h1><p>Affiliate short-form video rendering &amp; AI video editing platform.</p><div class="row"><a class="primary" href="/sign-in">Sign in</a><a href="/sign-up">Create account</a></div><p class="sub">Health: <a href="/health" style="color:#22c55e">/health</a> &bull; API: <a href="/api/v1/products" style="color:#38bdf8">/api/v1/products</a></p></body></html>`,
+        { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=60" } }
+      );
+    }
+
     if (url.pathname === "/mcp") {
       if (!env.DB) return json({ error: "database_not_configured" }, 503);
       const agentToken = await authenticateAgentToken(request, env);
