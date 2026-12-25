@@ -52,7 +52,7 @@
       "vars": {
         "APP_ENV": "staging",
         "OPEN_CONNECT_BASE_URL": "https://open-connect.site/v1",
-        "R2_STORAGE_ENABLED": "true",
+        "R2_STORAGE_ENABLED": "false",
         "CLERK_ISSUER": "https://clerk.fsmarketing.pro",
         "CLERK_JWKS_URL": "https://clerk.fsmarketing.pro/.well-known/jwks.json",
         "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro"
