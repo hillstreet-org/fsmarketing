@@ -4,7 +4,8 @@ WORKDIR /app
 COPY requirements.txt .
 COPY requirements-otel.txt .
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-otel.txt
-COPY main.py storage.py admin_api.py monitoring.py clerk_auth.py studio.html ./
+COPY main.py storage.py admin_api.py monitoring.py clerk_auth.py mcp_clerk_auth.py studio.html ./
+COPY scripts scripts/
 ENV PYTHONUNBUFFERED=1 DATA_DIR=/data PORT=8080
 RUN mkdir -p /data
 EXPOSE 8080
