@@ -3,9 +3,6 @@ name: Cloudflare foundation validation
 on:
   pull_request:
     branches: [main]
-    paths:
-      - "cloudflare/**"
-      - ".github/workflows/cloudflare-validate.yml"
   push:
     branches: [feat/cloudflare-migration-foundation]
     paths:

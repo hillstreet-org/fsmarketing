@@ -11,6 +11,7 @@
     "types": "wrangler types"
   },
   "dependencies": {
+    "@clerk/mcp-tools": "^1.0.0",
     "@modelcontextprotocol/server": "2.6.0",
     "agents": "0.38.1",
     "jose": "5.9.6",

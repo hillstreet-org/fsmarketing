@@ -19,6 +19,15 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from mcp_clerk_auth import (
+    MCP_RESOURCE_URL,
+    require_mcp_bearer,
+    report_mcp_activity,
+    protected_resource_metadata,
+    oauth_protected_resource_metadata,
+    oauth_authorization_server_metadata,
+)
+
 TOKENS={"mcp:read", "jobs:read"}
 SCHEMA = [
     """CREATE TABLE IF NOT EXISTS studio_settings (
@@ -231,25 +240,53 @@ def install(app, connect, authorize):
                 return
         raise HTTPException(401,"Invalid, expired or insufficiently scoped token")
 
-    # Minimal JSON-RPC MCP read-only tools. Streamable HTTP/SSE sessions are not
-    # implemented; clients requiring full MCP transport need a standard MCP SDK adapter.
+    # OAuth 2.0 Protected Resource Metadata for the MCP server (RFC 9728)
+    @app.get("/.well-known/oauth-protected-resource/mcp.json")
+    async def mcp_protected_resource_metadata():
+        return JSONResponse(protected_resource_metadata())
+
+    # Authorization server metadata (proxied from Clerk)
+    @app.get("/.well-known/openid-configuration")
+    async def mcp_authorization_server_metadata():
+        return await oauth_authorization_server_metadata(Request({"type":"http","method":"GET","path":"/.well-known/openid-configuration","headers":[],"query_string":b""}))
+
+    # Minimal JSON-RPC MCP read-only tools with Clerk OAuth authentication.
+    # Streamable HTTP/SSE sessions are not implemented; clients requiring full
+    # MCP transport need a standard MCP SDK adapter.
     @app.post("/mcp")
     async def mcp(req:Request):
-        require_bearer(req,"mcp:read")
+        start=time.time()
+        user_id=None
+        # Accept scoped oa_ API tokens, then Clerk OAuth JWTs.
+        try:
+            require_bearer(req,"mcp:read")
+        except HTTPException:
+            try:
+                payload=await require_mcp_bearer(req)
+                user_id=payload.get("sub") if isinstance(payload,dict) else None
+            except HTTPException as exc:
+                await report_mcp_activity("mcp.call", None, False, int((time.time()-start)*1000), exc.detail)
+                raise
+
         body=await req.json()
         if not isinstance(body,dict):
+            await report_mcp_activity("mcp.call", user_id, False, int((time.time()-start)*1000), "invalid_json")
             raise HTTPException(400,"JSON-RPC object expected")
         method=body.get("method")
         rpc_id=body.get("id")
         if method=="notifications/initialized":
+            await report_mcp_activity("mcp.initialize", user_id, True, int((time.time()-start)*1000))
             return JSONResponse({},status_code=202)
         if method=="initialize":
+            await report_mcp_activity("mcp.initialize", user_id, True, int((time.time()-start)*1000))
             return {"jsonrpc":"2.0","id":rpc_id,"result":{
                 "protocolVersion":"2025-03-26","capabilities":{"tools":{}},
                 "serverInfo":{"name":"fsmarketing","version":"0.1.0"}}}
         if method=="ping":
+            await report_mcp_activity("mcp.ping", user_id, True, int((time.time()-start)*1000))
             return {"jsonrpc":"2.0","id":rpc_id,"result":{}}
         if method=="tools/list":
+            await report_mcp_activity("mcp.tools/list", user_id, True, int((time.time()-start)*1000))
             result={"tools":[
                 {"name":"health","description":"Get FSMarketing service health.","inputSchema":{"type":"object","properties":{}}},
                 {"name":"recent_jobs","description":"List recent video jobs, read only.","inputSchema":{"type":"object","properties":{}}}
@@ -257,14 +294,19 @@ def install(app, connect, authorize):
         elif method=="tools/call":
             params=body.get("params") or {}
             name=params.get("name")
+            call_start=time.time()
             if name=="health":
                 result={"content":[{"type":"text","text":json.dumps({"status":"ok","service":"fsmarketing"})}]}
+                await report_mcp_activity("mcp.tools/call.health", user_id, True, int((time.time()-call_start)*1000))
             elif name=="recent_jobs":
                 with connect() as c:
                     rows=c.execute("SELECT id,name,status,created FROM jobs ORDER BY created DESC LIMIT 10").fetchall()
                 result={"content":[{"type":"text","text":json.dumps([dict(r) for r in rows])}]}
+                await report_mcp_activity("mcp.tools/call.recent_jobs", user_id, True, int((time.time()-call_start)*1000))
             else:
+                await report_mcp_activity("mcp.tools/call.unknown", user_id, False, int((time.time()-call_start)*1000), "unknown_tool")
                 return {"jsonrpc":"2.0","id":rpc_id,"error":{"code":-32601,"message":"Unknown tool"}}
         else:
+            await report_mcp_activity("mcp."+str(method), user_id, False, int((time.time()-start)*1000), "unknown_method")
             return {"jsonrpc":"2.0","id":rpc_id,"error":{"code":-32601,"message":"Unknown method"}}
         return {"jsonrpc":"2.0","id":rpc_id,"result":result}
