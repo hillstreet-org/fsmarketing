@@ -42,13 +42,13 @@ jobs:
       CI: "true"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
       - name: Run InsForge CLI in the actual repository checkout
         run: bash scripts/insforge_bootstrap.sh
       - name: Upload safe setup report and generated AGENTS instructions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: insforge-bootstrap-report
           path: |
