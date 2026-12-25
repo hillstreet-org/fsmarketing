@@ -529,12 +529,37 @@ export default {
       if (!/^[0-9a-f-]{36}$/i.test(videoId)) return json({ error: "video_not_found" }, 404);
       const job = await env.DB.prepare(
         "SELECT j.id, j.state, j.error_code, j.updated_at, p.id as product_id, p.title as product_title FROM jobs j LEFT JOIN products p ON j.product_id = p.id WHERE j.id = ? AND j.organization_id = ?"
-      ).bind(videoId, identity.organizationId).first<Record<string, unknown>>();
+      ).bind(videoId, identity.organizationId).first<{
+        id: string;
+        state: string;
+        error_code: string | null;
+        updated_at: string;
+        product_id: string;
+        product_title: string;
+      }>();
       if (!job) return json({ error: "video_not_found" }, 404);
       const asset = await env.DB.prepare(
         "SELECT id, object_key, media_type, byte_size, sha256 FROM assets WHERE job_id = ? AND lifecycle_state = 'active' ORDER BY created_at DESC LIMIT 1"
-      ).bind(videoId).first<Record<string, unknown>>();
-      const response: Record<string, unknown> = {
+      ).bind(videoId).first<{
+        id: string;
+        media_type: string;
+        byte_size: number;
+        sha256: string;
+      }>();
+      const response: {
+        video: {
+          id: string;
+          product_id: string;
+          product_title: string;
+          state: string;
+          error_code: string | null;
+          updated_at: string;
+          file_url?: string;
+          media_type?: string;
+          byte_size?: number;
+          sha256?: string;
+        };
+      } = {
         video: {
           id: job.id,
           product_id: job.product_id,
