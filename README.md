@@ -72,11 +72,11 @@ Never commit real secrets and **do not revoke** any existing active tokens. Set 
    ```bash
    npx wrangler pages deploy dist --project-name=fsmarketing-app
    ```
-   For server-side `/api/*` streaming routes in production, deploy the container to Cloud Run (`fsmarketing-app`) or Docker host and route `/api/*` from Cloudflare Workers/Pages.
-4. **Docker Hub / Cloud Run (`fsmarketing-app`)**:
+   For server-side `/v1/*` streaming, `/mcp`, and webhook routes in production, deploy the container to Cloud Run (`fsmarketing`) and route through Cloudflare Worker `fsmarketing-gateway`.
+4. **Docker Hub / Cloud Run (`fsmarketing`)**:
    ```bash
-   docker build -t <DOCKERHUB_USERNAME>/fsmarketing-app:latest .
-   docker push <DOCKERHUB_USERNAME>/fsmarketing-app:latest
+   docker build -t hillstreet-org/fsmarketing:latest .
+   docker push hillstreet-org/fsmarketing:latest
    ```
 5. **Optional Integrations**: Populate `CLERK_PUBLISHABLE_KEY`, `SENTRY_DSN`, `LINEAR_API_KEY`, `NOTION_TOKEN`, and `GITBOOK_API_TOKEN` in host environment settings as needed.
 
