@@ -1,0 +1,115 @@
+# FSMarketing Standalone Configuration (v1.0.0)
+
+standard:
+  name: fsmarketing-standard
+  version: "1.0.0"
+
+organization:
+  name: HillStreet Information Technology Services
+  github: hillstreet-org
+
+project:
+  name: FSMarketing
+  slug: fsmarketing
+  domain: fsmarketing.pro
+  repository: hillstreet-org/fsmarketing
+  environment: production
+
+domains:
+  website: https://fsmarketing.pro
+  www: https://www.fsmarketing.pro
+  app: https://app.fsmarketing.pro
+  admin: https://admin.fsmarketing.pro
+  api: https://api.fsmarketing.pro
+  mcp: https://mcp.fsmarketing.pro/mcp
+  hooks: https://hooks.fsmarketing.pro
+  docs: https://docs.fsmarketing.pro
+  status: https://status.fsmarketing.pro
+  cdn: https://cdn.fsmarketing.pro
+  auth: https://auth.fsmarketing.pro
+  oauth: https://oauth.fsmarketing.pro
+
+endpoints:
+  api_base: https://api.fsmarketing.pro
+  api_version: /v1
+  api_health: /health
+  api_ready: /ready
+  api_version_path: /version
+  api_docs: /docs
+  api_openapi: /openapi.json
+  mcp_endpoint: https://mcp.fsmarketing.pro/mcp
+  mcp_health: /health
+  hooks_base: https://hooks.fsmarketing.pro
+  hooks_inbound: /v1/inbound
+  hooks_outbound: /v1/outbound
+
+resources:
+  web_worker: fsmarketing-web
+  api_worker: fsmarketing-api
+  mcp_worker: fsmarketing-mcp
+  hooks_worker: fsmarketing-hooks
+  gateway_worker: fsmarketing-gateway
+  pages_project: fsmarketing-app
+  database: fsmarketing-db
+  media_bucket: fsmarketing-media
+  queue: fsmarketing-jobs
+  workflow: fsmarketing-video-workflow
+  backup: fsmarketing-master-backups-os
+
+platforms:
+  source_control:
+    provider: github
+    organization: hillstreet-org
+    enabled: true
+  container_registry:
+    provider: dockerhub
+    enabled: true
+    repository_pattern: hillstreet-org/fsmarketing
+  infrastructure:
+    provider: cloudflare
+    account: primary
+    enabled: true
+    dns: true
+    workers: true
+    d1: true
+    r2: true
+    queues: true
+    workflows: true
+  authentication:
+    provider: clerk
+    enabled: true
+    isolated_application: true
+  project_management:
+    provider: linear
+    enabled: true
+    isolated_project: true
+  monitoring:
+    provider: sentry
+    enabled: true
+    isolated_project: true
+  knowledge:
+    provider: notion
+    enabled: true
+    isolated_project_space: true
+  documentation:
+    provider: gitbook
+    enabled: true
+    project_documentation: true
+  optional_runtime:
+    provider: cloud-run
+    project_id: metal-cascade-517904-u7
+    service: fsmarketing
+    region: asia-southeast1
+    enabled: true
+    require_free_quota: true
+    require_cost_approval: true
+
+cost_policy:
+  currency: USD
+  monthly_budget: 0
+  max_cost_usd: 0
+  allow_paid_fallback: false
+  require_approval_for_paid_services: true
+  require_usage_monitoring: true
+  stop_on_quota_exhaustion: true
+  preserve_existing_resources: true

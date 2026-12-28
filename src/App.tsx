@@ -1,0 +1,930 @@
+import { useEffect, useRef, useState } from 'react';
+import { Menu } from 'lucide-react';
+import { INITIAL_WORKSPACE_STATE } from './data/seed';
+import type {
+  Agent,
+  ChannelBot,
+  ChatMessage,
+  ConnectorItem,
+  KnowledgeDoc,
+  NavSection,
+  PluginItem,
+  PluginsSubTab,
+  TaskOutput,
+  TaskThread,
+  WorkspaceState,
+} from './types';
+import { Sidebar } from './components/Sidebar';
+import { ChatWorkspace } from './components/ChatWorkspace';
+import { AgentsView } from './components/AgentsView';
+import { PluginsHub } from './components/PluginsHub';
+import { KnowledgeView } from './components/KnowledgeView';
+import { ChannelsView } from './components/ChannelsView';
+import { SourcingView } from './components/SourcingView';
+import { DesignView } from './components/DesignView';
+import { MessagesView } from './components/MessagesView';
+import { TradeToolsView, type TradeToolTab } from './components/TradeToolsView';
+import { TutorialsView } from './components/TutorialsView';
+import type { ComposerAttachment } from './components/Composer';
+import {
+  AccountModal,
+  AuthModal,
+  CreateGroupModal,
+  CustomizeSidebarModal,
+  DesktopModal,
+} from './components/WorkspaceModals';
+
+const STORAGE_KEY = 'accio-work-workspace-v1';
+const THEME_KEY = 'fsmarketing-theme';
+
+function loadInitialTheme(): 'dark' | 'light' {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return 'dark';
+}
+
+function mergeWorkspaceState(parsed: Partial<WorkspaceState>): WorkspaceState {
+  const existingSkills = Array.isArray(parsed.skills) ? parsed.skills : [];
+  const existingSkillIds = new Set(existingSkills.map((s) => s.id));
+  const missingSkills = INITIAL_WORKSPACE_STATE.skills.filter((s) => !existingSkillIds.has(s.id));
+
+  const savedPinned = Array.isArray(parsed.pinnedMoreItems) ? parsed.pinnedMoreItems : undefined;
+  const pinnedMoreItems =
+    savedPinned && savedPinned.length > 0
+      ? savedPinned
+      : INITIAL_WORKSPACE_STATE.pinnedMoreItems;
+
+  return {
+    ...INITIAL_WORKSPACE_STATE,
+    ...parsed,
+    skills: [...existingSkills, ...missingSkills],
+    pinnedMoreItems,
+    profile: {
+      ...INITIAL_WORKSPACE_STATE.profile,
+      ...(parsed.profile || {}),
+    },
+  };
+}
+
+function loadLocalWorkspace(): WorkspaceState {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
+      if (parsed && Array.isArray(parsed.agents) && Array.isArray(parsed.plugins)) {
+        return mergeWorkspaceState(parsed);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return INITIAL_WORKSPACE_STATE;
+}
+
+export default function App() {
+  const [state, setState] = useState<WorkspaceState>(loadLocalWorkspace);
+  const [hydrated, setHydrated] = useState(false);
+  const [activeSection, setActiveSection] = useState<NavSection>('new-task');
+  const [pluginsSubTab, setPluginsSubTab] = useState<PluginsSubTab>('plugins');
+  const [tradeToolTab, setTradeToolTab] = useState<TradeToolTab>('cbm');
+  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Theme & Modals
+  const [theme, setTheme] = useState<'dark' | 'light'>(loadInitialTheme);
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [customizeSidebarOpen, setCustomizeSidebarOpen] = useState(false);
+  const [desktopModalOpen, setDesktopModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [accountTab, setAccountTab] = useState<
+    'plan' | 'settings' | 'about' | 'help' | 'tutorials' | 'preferences' | null
+  >(null);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', theme === 'dark');
+    root.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  // Streaming state
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [streamingAgentName, setStreamingAgentName] = useState('');
+  const [streamingReasoning, setStreamingReasoning] = useState<string[]>([]);
+  const abortRef = useRef<AbortController | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  // Lightweight toast
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 2400);
+  };
+
+  // Hydrate from server persistence if present
+  useEffect(() => {
+    let active = true;
+    fetch('/api/workspace')
+      .then((res) => res.json())
+      .then((json) => {
+        if (active && json?.exists && json?.data && Array.isArray(json.data.agents)) {
+          setState(mergeWorkspaceState(json.data as Partial<WorkspaceState>));
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist to localStorage & server JSON
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore quota errors
+    }
+    if (!hydrated) return;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      fetch('/api/workspace', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(state),
+      }).catch(() => {});
+    }, 600);
+  }, [state, hydrated]);
+
+  const activeThread = state.threads.find((t) => t.id === activeThreadId) || null;
+
+  const stopStream = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setIsStreaming(false);
+    setStreamingText('');
+    setStreamingReasoning([]);
+  };
+
+  const appendMessage = (threadId: string, message: ChatMessage) => {
+    setState((prev) => ({
+      ...prev,
+      threads: prev.threads.map((t) =>
+        t.id === threadId
+          ? { ...t, messages: [...t.messages, message], updatedAt: new Date().toISOString() }
+          : t
+      ),
+    }));
+  };
+
+  const sendMessage = async (prompt: string, attachments: ComposerAttachment[]) => {
+    const trimmed = prompt.trim();
+    if (!trimmed && attachments.length === 0) return;
+
+    let targetThreadId = activeSection === 'chat' ? activeThreadId : null;
+    let targetThread = state.threads.find((t) => t.id === targetThreadId) || null;
+
+    if (!targetThread) {
+      const selectedAgent =
+        state.agents.find((a) => a.id === state.selectedAgentId) || state.agents[0];
+      targetThreadId = `thread-${Date.now()}`;
+      targetThread = {
+        id: targetThreadId,
+        title: (trimmed || attachments[0]?.name || 'New task').slice(0, 48),
+        mode: 'agent',
+        agentId: selectedAgent.id,
+        linkedStore: state.linkedStore,
+        messages: [],
+        updatedAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        threads: [targetThread!, ...prev.threads],
+      }));
+      setActiveThreadId(targetThreadId);
+      setActiveSection('chat');
+    }
+
+    const userMsg: ChatMessage = {
+      id: `m-${Date.now()}-u`,
+      role: 'user',
+      content: trimmed || `Analyze attached file(s): ${attachments.map((a) => a.name).join(', ')}`,
+      createdAt: new Date().toISOString(),
+      attachments: attachments.map((a) => ({
+        name: a.name,
+        size: a.size,
+        mimeType: a.mimeType,
+      })),
+    };
+
+    const priorHistory = targetThread.messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+      agentName: m.agentName,
+    }));
+
+    appendMessage(targetThreadId!, userMsg);
+    setState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        creditsUsed: prev.profile.creditsUsed + 1,
+      },
+    }));
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsStreaming(true);
+    setStreamingText('');
+    setStreamingReasoning([]);
+
+    try {
+      // Multi-agent Group orchestration
+      if (targetThread.mode === 'group' && targetThread.groupId) {
+        const grp = state.groups.find((g) => g.id === targetThread!.groupId);
+        const grpAgents = (grp?.agentIds || [])
+          .map((aid) => state.agents.find((a) => a.id === aid))
+          .filter(Boolean) as Agent[];
+
+        const res = await fetch('/api/group/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            message: userMsg.content,
+            groupName: grp?.name || 'Agent Group',
+            agents: grpAgents,
+            history: priorHistory,
+          }),
+        });
+
+        const reader = res.body?.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (reader) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const events = buffer.split('\n\n');
+          buffer = events.pop() || '';
+          for (const rawEvent of events) {
+            const eventMatch = rawEvent.match(/^event:\s*(.+)$/m);
+            const dataMatch = rawEvent.match(/^data:\s*(.+)$/m);
+            if (!eventMatch || !dataMatch) continue;
+            const eventType = eventMatch[1].trim();
+            const payload = JSON.parse(dataMatch[1]);
+            if (eventType === 'agent_start') {
+              setStreamingAgentName(payload.agentName);
+            } else if (eventType === 'agent_done') {
+              appendMessage(targetThreadId!, {
+                id: `m-${Date.now()}-${payload.agentId}`,
+                role: 'assistant',
+                agentId: payload.agentId,
+                agentName: payload.agentName,
+                content: payload.text,
+                durationSec: payload.durationSec,
+                createdAt: new Date().toISOString(),
+              });
+            } else if (eventType === 'error') {
+              appendMessage(targetThreadId!, {
+                id: `m-${Date.now()}-err`,
+                role: 'assistant',
+                content: payload.message,
+                error: true,
+                createdAt: new Date().toISOString(),
+              });
+            }
+          }
+        }
+        return;
+      }
+
+      // Single-agent SSE streaming
+      const agent =
+        state.agents.find((a) => a.id === targetThread!.agentId) || state.agents[0];
+      setStreamingAgentName(agent.name);
+
+      const res = await fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          message: userMsg.content,
+          history: priorHistory,
+          agent,
+          enabledPlugins: state.plugins
+            .filter((p) => p.installed && p.enabled)
+            .map((p) => p.name),
+          activeSkills: state.skills.filter((s) => s.enabled).map((s) => s.name),
+          kbDocs: state.knowledgeEnabledForAll
+            ? state.knowledgeBase.filter((d) => d.enabled)
+            : [],
+          attachments,
+          linkedStore: state.linkedStore,
+          thinkingMode: state.thinkingMode,
+        }),
+      });
+
+      const reader = res.body?.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (reader) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const events = buffer.split('\n\n');
+        buffer = events.pop() || '';
+        for (const rawEvent of events) {
+          const eventMatch = rawEvent.match(/^event:\s*(.+)$/m);
+          const dataMatch = rawEvent.match(/^data:\s*(.+)$/m);
+          if (!eventMatch || !dataMatch) continue;
+          const eventType = eventMatch[1].trim();
+          const payload = JSON.parse(dataMatch[1]);
+
+          if (eventType === 'reasoning') {
+            setStreamingReasoning(payload.steps || []);
+          } else if (eventType === 'delta') {
+            setStreamingText(payload.text || '');
+          } else if (eventType === 'done') {
+            appendMessage(targetThreadId!, {
+              id: `m-${Date.now()}-a`,
+              role: 'assistant',
+              agentId: agent.id,
+              agentName: agent.name,
+              content: payload.text || '',
+              followUps: payload.followUps || [],
+              sources: payload.sources || [],
+              durationSec: payload.durationSec,
+              reasoningSteps: payload.reasoningSteps,
+              createdAt: new Date().toISOString(),
+            });
+          } else if (eventType === 'error') {
+            appendMessage(targetThreadId!, {
+              id: `m-${Date.now()}-err`,
+              role: 'assistant',
+              agentId: agent.id,
+              agentName: agent.name,
+              content: payload.message || 'Unable to reach AI service.',
+              error: true,
+              createdAt: new Date().toISOString(),
+            });
+          }
+        }
+      }
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        appendMessage(targetThreadId!, {
+          id: `m-${Date.now()}-err`,
+          role: 'assistant',
+          content: 'Connection interrupted while streaming response. Please try again.',
+          error: true,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    } finally {
+      setIsStreaming(false);
+      setStreamingText('');
+      setStreamingReasoning([]);
+      abortRef.current = null;
+    }
+  };
+
+  // Handlers
+  const togglePlugin = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      plugins: prev.plugins.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p)),
+    }));
+  };
+
+  const toggleSkill = (id: string) => {
+    setState((prev) => ({
+      ...prev,
+      skills: prev.skills.map((s) => (s.id === id ? { ...s, enabled: !s.enabled } : s)),
+    }));
+  };
+
+  const saveToOutputs = (title: string, content: string, agentName?: string) => {
+    const newOut: TaskOutput = {
+      id: `out-${Date.now()}`,
+      name: title,
+      type: /script/i.test(title) ? 'Script' : /rfq|sourcing/i.test(title) ? 'Report' : 'Document',
+      sizeBytes: new Blob([content]).size,
+      content,
+      modifiedAt: new Date().toISOString(),
+      agentName,
+    };
+    setState((prev) => ({
+      ...prev,
+      taskOutputs: [newOut, ...prev.taskOutputs],
+    }));
+    showToast(`Saved "${title}" to Task Outputs`);
+  };
+
+  const handleOpenAgentChat = (agentId: string) => {
+    setState((prev) => ({ ...prev, selectedAgentId: agentId }));
+    setActiveThreadId(null);
+    setActiveSection('new-task');
+    setMobileMenuOpen(false);
+  };
+
+  const handleCreateGroup = (name: string, description: string, agentIds: string[]) => {
+    const groupId = `grp-${Date.now()}`;
+    const threadId = `thread-grp-${Date.now()}`;
+    setState((prev) => ({
+      ...prev,
+      groups: [
+        { id: groupId, name, description, agentIds, createdAt: new Date().toISOString() },
+        ...prev.groups,
+      ],
+      threads: [
+        {
+          id: threadId,
+          title: name,
+          mode: 'group',
+          groupId,
+          linkedStore: prev.linkedStore,
+          updatedAt: new Date().toISOString(),
+          messages: [
+            {
+              id: `m-${Date.now()}-intro`,
+              role: 'assistant',
+              agentId: agentIds[0],
+              agentName: name,
+              content: `Group room **${name}** is ready with **${agentIds.length} agents**. Send a prompt below and each specialist will respond in turn.`,
+              createdAt: new Date().toISOString(),
+            },
+          ],
+        },
+        ...prev.threads,
+      ],
+    }));
+    setActiveThreadId(threadId);
+    setActiveSection('chat');
+    showToast(`Created group "${name}"`);
+  };
+
+  const sidebarProps = {
+    activeSection,
+    onSelectSection: (section: NavSection) => {
+      if (section === 'new-task') setActiveThreadId(null);
+      setActiveSection(section);
+      setMobileMenuOpen(false);
+    },
+    collapsed: sidebarCollapsed,
+    onToggleCollapse: () => setSidebarCollapsed((c) => !c),
+    agents: state.agents,
+    groups: state.groups,
+    threads: state.threads,
+    activeThreadId,
+    onSelectThread: (threadId: string) => {
+      setActiveThreadId(threadId);
+      setActiveSection('chat');
+      setMobileMenuOpen(false);
+    },
+    onDeleteThread: (threadId: string) => {
+      setState((prev) => ({
+        ...prev,
+        threads: prev.threads.filter((t) => t.id !== threadId),
+      }));
+      if (activeThreadId === threadId) {
+        setActiveThreadId(null);
+        setActiveSection('new-task');
+      }
+    },
+    onOpenAgentChat: handleOpenAgentChat,
+    onOpenCreateGroup: () => setCreateGroupOpen(true),
+    pinnedMoreItems: state.pinnedMoreItems,
+    onOpenCustomizeSidebar: () => setCustomizeSidebarOpen(true),
+    onOpenDesktopModal: () => setDesktopModalOpen(true),
+    onOpenAccountModal: (tab: typeof accountTab) => setAccountTab(tab),
+    onOpenAuthModal: () => setAuthModalOpen(true),
+    theme,
+    onToggleTheme: () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')),
+    profile: state.profile,
+  };
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex bg-white text-[#222222] dark:bg-[#0E0E0F] dark:text-[#F4F4F5]">
+      {/* Desktop Sidebar */}
+      <div className="hidden md:flex h-full">
+        <Sidebar {...sidebarProps} />
+      </div>
+
+      {/* Mobile Drawer Sidebar */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div className="h-full shadow-2xl">
+            <Sidebar {...sidebarProps} collapsed={false} onToggleCollapse={() => setMobileMenuOpen(false)} />
+          </div>
+          <div className="flex-1 bg-black/60" onClick={() => setMobileMenuOpen(false)} />
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+        {/* Mobile top header */}
+        <div className="md:hidden h-12 px-4 border-b border-[#EEEEEE] dark:border-[#222226] bg-[#F4F4F4] dark:bg-[#141416] flex items-center justify-between shrink-0">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className="p-1.5 rounded-lg text-[#3F3F46] dark:text-[#D4D4D8] hover:bg-[#E4E4E7] dark:hover:bg-[#222227]"
+            aria-label="Open menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <span className="font-bold text-[15px] text-[#111827] dark:text-white">Accio Work</span>
+          <span className="w-8" />
+        </div>
+
+        {(activeSection === 'new-task' || activeSection === 'chat') && (
+          <ChatWorkspace
+            mode={activeSection}
+            thread={activeThread}
+            agents={state.agents}
+            groups={state.groups}
+            selectedAgentId={state.selectedAgentId}
+            onSelectAgent={(id) => setState((prev) => ({ ...prev, selectedAgentId: id }))}
+            plugins={state.plugins}
+            skills={state.skills}
+            connectors={state.connectors}
+            knowledgeBase={state.knowledgeBase}
+            linkedStore={state.linkedStore}
+            onChangeLinkedStore={(linkedStore) => setState((prev) => ({ ...prev, linkedStore }))}
+            thinkingMode={state.thinkingMode}
+            onChangeThinkingMode={(thinkingMode) => setState((prev) => ({ ...prev, thinkingMode }))}
+            onTogglePlugin={togglePlugin}
+            onToggleSkill={toggleSkill}
+            onManagePlugins={() => {
+              setPluginsSubTab('plugins');
+              setActiveSection('plugins');
+            }}
+            onManageSkills={() => {
+              setPluginsSubTab('skills');
+              setActiveSection('plugins');
+            }}
+            onOpenKnowledge={() => setActiveSection('knowledge')}
+            onOpenAgents={() => setActiveSection('agents')}
+            onOpenDesktopModal={() => setDesktopModalOpen(true)}
+            onOpenPlanModal={() => setAccountTab('plan')}
+            onSendMessage={sendMessage}
+            onStopStream={stopStream}
+            isStreaming={isStreaming}
+            streamingText={streamingText}
+            streamingAgentName={streamingAgentName}
+            streamingReasoning={streamingReasoning}
+            onFeedback={(threadId, messageId, value) => {
+              setState((prev) => ({
+                ...prev,
+                threads: prev.threads.map((t) =>
+                  t.id === threadId
+                    ? {
+                        ...t,
+                        messages: t.messages.map((m) =>
+                          m.id === messageId
+                            ? { ...m, feedback: m.feedback === value ? null : value }
+                            : m
+                        ),
+                      }
+                    : t
+                ),
+              }));
+            }}
+            onSaveToOutputs={saveToOutputs}
+            onForkThread={(threadId) => {
+              const source = state.threads.find((t) => t.id === threadId);
+              if (!source) return;
+              const copy: TaskThread = {
+                ...source,
+                id: `thread-fork-${Date.now()}`,
+                title: `${source.title.slice(0, 38)} (fork)`,
+                updatedAt: new Date().toISOString(),
+              };
+              setState((prev) => ({ ...prev, threads: [copy, ...prev.threads] }));
+              setActiveThreadId(copy.id);
+              showToast('Forked conversation');
+            }}
+            profileCreditsUsed={state.profile.creditsUsed}
+            profileCreditsLimit={state.profile.creditsLimit}
+          />
+        )}
+
+        {activeSection === 'agents' && (
+          <AgentsView
+            agents={state.agents}
+            groups={state.groups}
+            onChatWithAgent={handleOpenAgentChat}
+            onCreateAgent={(payload) => {
+              const newAgent: Agent = {
+                ...payload,
+                id: `agent-${Date.now()}`,
+                verified: false,
+                installed: true,
+                featured: false,
+              };
+              setState((prev) => ({ ...prev, agents: [newAgent, ...prev.agents] }));
+              showToast(`Created agent "${newAgent.name}"`);
+            }}
+            onToggleInstallAgent={(agentId) => {
+              setState((prev) => ({
+                ...prev,
+                agents: prev.agents.map((a) =>
+                  a.id === agentId ? { ...a, installed: !a.installed } : a
+                ),
+              }));
+            }}
+            onOpenCreateGroup={() => setCreateGroupOpen(true)}
+            onOpenDesign={() => setActiveSection('design')}
+          />
+        )}
+
+        {activeSection === 'plugins' && (
+          <PluginsHub
+            subTab={pluginsSubTab}
+            onChangeSubTab={setPluginsSubTab}
+            plugins={state.plugins}
+            skills={state.skills}
+            connectors={state.connectors}
+            onTogglePlugin={togglePlugin}
+            onAddPlugin={(payload) => {
+              const plugin: PluginItem = {
+                ...payload,
+                id: `plg-${Date.now()}`,
+                installed: true,
+                enabled: true,
+              };
+              setState((prev) => ({ ...prev, plugins: [plugin, ...prev.plugins] }));
+              showToast(`Installed "${plugin.name}"`);
+            }}
+            onCompletePluginAuth={(id) => {
+              setState((prev) => ({
+                ...prev,
+                plugins: prev.plugins.map((p) =>
+                  p.id === id ? { ...p, authConnected: true, enabled: true } : p
+                ),
+              }));
+              showToast('Plugin authorization updated');
+            }}
+            onChatWithPlugin={(plugin) => {
+              setActiveThreadId(null);
+              setActiveSection('new-task');
+              showToast(`Ready to run with ${plugin.name}`);
+            }}
+            onToggleSkill={toggleSkill}
+            onAddSkill={(payload) => {
+              const skill = {
+                ...payload,
+                id: `sk-local-${Date.now()}`,
+                enabled: true,
+              };
+              setState((prev) => ({ ...prev, skills: [skill, ...prev.skills] }));
+              showToast(`Installed local skill "${skill.name}"`);
+            }}
+            onDeleteSkill={(id) => {
+              setState((prev) => ({
+                ...prev,
+                skills: prev.skills.filter((s) => s.id !== id),
+              }));
+              showToast('Local skill uninstalled');
+            }}
+            onUpdateConnector={(id: string, patch: Partial<ConnectorItem>) => {
+              setState((prev) => ({
+                ...prev,
+                connectors: prev.connectors.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+              }));
+              showToast(
+                patch.status === 'connected' ? 'Connector linked' : 'Connector disconnected'
+              );
+            }}
+          />
+        )}
+
+        {activeSection === 'knowledge' && (
+          <KnowledgeView
+            knowledgeBase={state.knowledgeBase}
+            taskOutputs={state.taskOutputs}
+            enabledForAll={state.knowledgeEnabledForAll}
+            onToggleEnabledForAll={() =>
+              setState((prev) => ({
+                ...prev,
+                knowledgeEnabledForAll: !prev.knowledgeEnabledForAll,
+              }))
+            }
+            onAddKnowledgeDoc={(doc: Omit<KnowledgeDoc, 'id' | 'updatedAt'>) => {
+              setState((prev) => ({
+                ...prev,
+                knowledgeBase: [
+                  { ...doc, id: `kb-${Date.now()}`, updatedAt: new Date().toISOString() },
+                  ...prev.knowledgeBase,
+                ],
+              }));
+              showToast(`Added "${doc.name}" to Knowledge Base`);
+            }}
+            onDeleteKnowledgeDoc={(id) =>
+              setState((prev) => ({
+                ...prev,
+                knowledgeBase: prev.knowledgeBase.filter((d) => d.id !== id),
+              }))
+            }
+            onPromoteOutputToKB={(out) => {
+              setState((prev) => ({
+                ...prev,
+                knowledgeBase: [
+                  {
+                    id: `kb-${Date.now()}`,
+                    name: out.name,
+                    type: 'Document',
+                    sizeBytes: out.sizeBytes,
+                    content: out.content,
+                    updatedAt: new Date().toISOString(),
+                    enabled: true,
+                  },
+                  ...prev.knowledgeBase,
+                ],
+              }));
+              showToast(`Uploaded "${out.name}" to Knowledge Base`);
+            }}
+            onDeleteOutput={(id) =>
+              setState((prev) => ({
+                ...prev,
+                taskOutputs: prev.taskOutputs.filter((o) => o.id !== id),
+              }))
+            }
+          />
+        )}
+
+        {activeSection === 'channels' && (
+          <ChannelsView
+            channels={state.channels}
+            agents={state.agents}
+            onUpdateChannel={(id: string, patch: Partial<ChannelBot>) => {
+              setState((prev) => ({
+                ...prev,
+                channels: prev.channels.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+              }));
+            }}
+            onAddChannel={(payload) => {
+              setState((prev) => ({
+                ...prev,
+                channels: [
+                  ...prev.channels,
+                  {
+                    ...payload,
+                    id: `ch-${Date.now()}`,
+                    usersCount: 0,
+                    groupsCount: 0,
+                    requestsCount: 0,
+                  },
+                ],
+              }));
+              showToast(`Added ${payload.name} channel`);
+            }}
+          />
+        )}
+
+        {activeSection === 'sourcing' && (
+          <SourcingView
+            plugins={state.plugins}
+            skills={state.skills}
+            knowledgeBase={state.knowledgeBase}
+            thinkingMode={state.thinkingMode}
+            onChangeThinkingMode={(thinkingMode) => setState((prev) => ({ ...prev, thinkingMode }))}
+            onTogglePlugin={togglePlugin}
+            onToggleSkill={toggleSkill}
+            onManagePlugins={() => {
+              setPluginsSubTab('plugins');
+              setActiveSection('plugins');
+            }}
+            onManageSkills={() => {
+              setPluginsSubTab('skills');
+              setActiveSection('plugins');
+            }}
+            onOpenKnowledge={() => setActiveSection('knowledge')}
+            onSaveToOutputs={saveToOutputs}
+          />
+        )}
+
+        {activeSection === 'design' && <DesignView onSaveToOutputs={saveToOutputs} />}
+
+        {activeSection === 'trade-tools' && (
+          <TradeToolsView
+            key={tradeToolTab}
+            initialTab={tradeToolTab}
+            onSaveToOutputs={saveToOutputs}
+          />
+        )}
+
+        {activeSection === 'tutorials' && (
+          <TutorialsView
+            onLaunchTutorial={(mod) => {
+              if (mod.target === 'trade-tools' && mod.targetTab) {
+                setTradeToolTab(mod.targetTab as TradeToolTab);
+              }
+              setActiveSection(mod.target);
+            }}
+          />
+        )}
+
+        {activeSection === 'messages' && (
+          <MessagesView
+            threads={state.threads}
+            agents={state.agents}
+            groups={state.groups}
+            onOpenThread={(threadId) => {
+              setActiveThreadId(threadId);
+              setActiveSection('chat');
+            }}
+            onDeleteThread={(threadId) => {
+              setState((prev) => ({
+                ...prev,
+                threads: prev.threads.filter((t) => t.id !== threadId),
+              }));
+            }}
+            onStartNewTask={() => {
+              setActiveThreadId(null);
+              setActiveSection('new-task');
+            }}
+          />
+        )}
+      </div>
+
+      {/* Modals */}
+      <CreateGroupModal
+        open={createGroupOpen}
+        agents={state.agents}
+        onClose={() => setCreateGroupOpen(false)}
+        onCreate={handleCreateGroup}
+      />
+
+      <CustomizeSidebarModal
+        open={customizeSidebarOpen}
+        pinned={state.pinnedMoreItems}
+        onToggle={(id) =>
+          setState((prev) => ({
+            ...prev,
+            pinnedMoreItems: prev.pinnedMoreItems.includes(id)
+              ? prev.pinnedMoreItems.filter((x) => x !== id)
+              : [...prev.pinnedMoreItems, id],
+          }))
+        }
+        onClose={() => setCustomizeSidebarOpen(false)}
+      />
+
+      <DesktopModal open={desktopModalOpen} onClose={() => setDesktopModalOpen(false)} />
+
+      <AccountModal
+        tab={accountTab}
+        profile={state.profile}
+        theme={theme}
+        onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+        onOpenAuthModal={() => {
+          setAccountTab(null);
+          setAuthModalOpen(true);
+        }}
+        onUpdateProfile={(patch) =>
+          setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }))
+        }
+        onResetWorkspace={() => {
+          localStorage.removeItem(STORAGE_KEY);
+          setState(INITIAL_WORKSPACE_STATE);
+          setActiveThreadId(null);
+          setActiveSection('new-task');
+          showToast('Workspace reset to defaults');
+        }}
+        onClose={() => setAccountTab(null)}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        profile={state.profile}
+        onAuthenticate={(patch, methodLabel) => {
+          setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }));
+          setAuthModalOpen(false);
+          showToast(`Signed in via ${methodLabel} (local session)`);
+        }}
+        onClose={() => setAuthModalOpen(false)}
+      />
+
+      {/* Subtle Toast */}
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#1D2421] border border-[#2B5242] px-4 py-2.5 text-[13px] text-[#E4E4E7] shadow-2xl">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}

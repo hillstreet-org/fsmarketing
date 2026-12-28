@@ -1,0 +1,365 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-display: 'Noto Sans', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: 'Noto Sans', 'DM Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+    background-color: #FFFFFF;
+    color: #222222;
+  }
+
+  html.dark,
+  html.dark body,
+  html.dark #root {
+    background-color: #0E0E0F;
+    color: #F4F4F5;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle adaptive scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.14);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.24);
+}
+
+html.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+html.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+/* Corner ribbon on agent quick-switcher cards */
+.corner-ribbon {
+  position: absolute;
+  top: 8px;
+  right: -22px;
+  transform: rotate(35deg);
+  width: 78px;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.01em;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+/* Clean markdown prose styling for agent outputs */
+.agent-prose h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #FAFAFA;
+  margin-top: 1.1rem;
+  margin-bottom: 0.5rem;
+}
+
+.agent-prose h2 {
+  font-size: 1.075rem;
+  font-weight: 600;
+  color: #FAFAFA;
+  margin-top: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.agent-prose h3 {
+  font-size: 0.975rem;
+  font-weight: 600;
+  color: #E4E4E7;
+  margin-top: 0.85rem;
+  margin-bottom: 0.3rem;
+}
+
+.agent-prose p {
+  margin-bottom: 0.65rem;
+  line-height: 1.65;
+  color: #E4E4E7;
+}
+
+.agent-prose ul {
+  list-style-type: disc;
+  padding-left: 1.25rem;
+  margin-bottom: 0.7rem;
+}
+
+.agent-prose ol {
+  list-style-type: decimal;
+  padding-left: 1.25rem;
+  margin-bottom: 0.7rem;
+}
+
+.agent-prose li {
+  margin-bottom: 0.32rem;
+  line-height: 1.6;
+  color: #E4E4E7;
+}
+
+.agent-prose strong {
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.agent-prose code {
+  background: rgba(255, 255, 255, 0.08);
+  padding: 0.12rem 0.35rem;
+  border-radius: 0.3rem;
+  font-size: 0.82rem;
+  color: #D4F4E5;
+}
+
+.agent-prose pre {
+  background: #141417;
+  border: 1px solid #27272A;
+  border-radius: 0.65rem;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+
+.agent-prose pre code {
+  background: transparent;
+  padding: 0;
+  color: #E4E4E7;
+}
+
+.agent-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.75rem 0;
+  font-size: 0.84rem;
+}
+
+.agent-prose th {
+  text-align: left;
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid #323238;
+  color: #A1A1AA;
+  font-weight: 600;
+}
+
+.agent-prose td {
+  padding: 0.5rem 0.65rem;
+  border-bottom: 1px solid #222226;
+  color: #E4E4E7;
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-prose blockquote {
+  border: 1px solid #2A2A2F;
+  background: #161619;
+  border-radius: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  margin: 0.65rem 0;
+  color: #D4D4D8;
+}
+
+.agent-prose a {
+  color: #1EAD6F;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+html.dark .agent-prose a {
+  color: #34D399;
+}
+
+/* Light mode prose overrides matching Accio Work #FFFFFF/#F4F4F4/#222222 palette */
+html:not(.dark) .agent-prose h1,
+html:not(.dark) .agent-prose h2,
+html:not(.dark) .agent-prose strong {
+  color: #111827;
+}
+
+html:not(.dark) .agent-prose h3,
+html:not(.dark) .agent-prose p,
+html:not(.dark) .agent-prose li,
+html:not(.dark) .agent-prose td {
+  color: #27272A;
+}
+
+html:not(.dark) .agent-prose th {
+  color: #52525B;
+  border-bottom-color: #E4E4E7;
+}
+
+html:not(.dark) .agent-prose td {
+  border-bottom-color: #EEEEEE;
+}
+
+html:not(.dark) .agent-prose code {
+  background: #F4F4F5;
+  color: #0F766E;
+}
+
+html:not(.dark) .agent-prose pre {
+  background: #F8F8F8;
+  border-color: #E5E7EB;
+}
+
+html:not(.dark) .agent-prose pre code {
+  color: #18181B;
+}
+
+html:not(.dark) .agent-prose blockquote {
+  background: #F4F4F4;
+  border-color: #E5E7EB;
+  color: #3F3F46;
+}
+
+/* Cohesive Accio Work light mode surface mapping for obsidian utility classes */
+html:not(.dark) [class~="bg-[#0E0E0F]"],
+html:not(.dark) [class~="bg-[#101012]"],
+html:not(.dark) [class~="bg-[#111113]"],
+html:not(.dark) [class~="bg-[#121215]"] {
+  background-color: #FFFFFF;
+}
+
+html:not(.dark) [class~="bg-[#141416]"],
+html:not(.dark) [class~="bg-[#141417]"],
+html:not(.dark) [class~="bg-[#141418]"],
+html:not(.dark) [class~="bg-[#151518]"],
+html:not(.dark) [class~="bg-[#151519]"],
+html:not(.dark) [class~="bg-[#161619]"] {
+  background-color: #F4F4F4;
+}
+
+html:not(.dark) [class~="bg-[#18181B]"],
+html:not(.dark) [class~="bg-[#18181C]"],
+html:not(.dark) [class~="bg-[#19191C]"],
+html:not(.dark) [class~="bg-[#19191E]"],
+html:not(.dark) [class~="bg-[#1A1A1E]"],
+html:not(.dark) [class~="bg-[#1C1C20]"] {
+  background-color: #FFFFFF;
+}
+
+html:not(.dark) [class~="bg-[#1E1E22]"],
+html:not(.dark) [class~="bg-[#202025]"],
+html:not(.dark) [class~="bg-[#222226]"],
+html:not(.dark) [class~="bg-[#222227]"],
+html:not(.dark) [class~="bg-[#222228]"],
+html:not(.dark) [class~="bg-[#24242A]"],
+html:not(.dark) [class~="bg-[#25252A]"],
+html:not(.dark) [class~="bg-[#25252B]"],
+html:not(.dark) [class~="bg-[#26262B]"],
+html:not(.dark) [class~="bg-[#27272D]"],
+html:not(.dark) [class~="bg-[#28282F]"],
+html:not(.dark) [class~="bg-[#2B2B32]"],
+html:not(.dark) [class~="bg-[#303038]"] {
+  background-color: #ECEEF0;
+}
+
+html:not(.dark) [class~="bg-[#15241E]"],
+html:not(.dark) [class~="bg-[#152B23]"],
+html:not(.dark) [class~="bg-[#171B19]"],
+html:not(.dark) [class~="bg-[#17362A]"],
+html:not(.dark) [class~="bg-[#181B1A]"],
+html:not(.dark) [class~="bg-[#182923]"] {
+  background-color: #E7F7F0;
+}
+
+html:not(.dark) [class~="border-[#1E1E22]"],
+html:not(.dark) [class~="border-[#222226]"],
+html:not(.dark) [class~="border-[#232327]"],
+html:not(.dark) [class~="border-[#242429]"],
+html:not(.dark) [class~="border-[#25252C]"],
+html:not(.dark) [class~="border-[#26262C]"],
+html:not(.dark) [class~="border-[#27272C]"],
+html:not(.dark) [class~="border-[#27272E]"],
+html:not(.dark) [class~="border-[#28282E]"],
+html:not(.dark) [class~="border-[#292930]"],
+html:not(.dark) [class~="border-[#2A2A31]"],
+html:not(.dark) [class~="border-[#2C2C33]"],
+html:not(.dark) [class~="border-[#2D2D34]"],
+html:not(.dark) [class~="border-[#2E2E34]"],
+html:not(.dark) [class~="border-[#2E2E35]"],
+html:not(.dark) [class~="border-[#2F2F36]"],
+html:not(.dark) [class~="border-[#2F2F38]"],
+html:not(.dark) [class~="border-[#34343C]"],
+html:not(.dark) [class~="border-[#34343D]"],
+html:not(.dark) [class~="border-[#383842]"] {
+  border-color: #E5E7EB;
+}
+
+html:not(.dark) [class~="border-[#1E4635]"],
+html:not(.dark) [class~="border-[#214D3D]"],
+html:not(.dark) [class~="border-[#23543E]"],
+html:not(.dark) [class~="border-[#24322B]"],
+html:not(.dark) [class~="border-[#254A3A]"],
+html:not(.dark) [class~="border-[#255540]"] {
+  border-color: #A7DFC6;
+}
+
+html:not(.dark) [class~="text-[#F4F4F5]"],
+html:not(.dark) [class~="text-[#E4E4E7]"],
+html:not(.dark) [class~="text-[#FAFAFA]"] {
+  color: #1F2937;
+}
+
+html:not(.dark) [class~="text-[#D4D4D8]"],
+html:not(.dark) [class~="text-[#B4B4BE]"] {
+  color: #3F3F46;
+}
+
+html:not(.dark) [class~="text-[#A1A1AA]"],
+html:not(.dark) [class~="text-[#9CA3AF]"],
+html:not(.dark) [class~="text-[#8E8E98]"] {
+  color: #52525B;
+}
+
+html:not(.dark) [class~="text-[#71717A]"] {
+  color: #6B7280;
+}
+
+html:not(.dark) [class~="text-[#34D399]"] {
+  color: #158052;
+}
+
+html:not(.dark) [class~="text-[#A7F3D0]"] {
+  color: #166534;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

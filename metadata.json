@@ -1,0 +1,6 @@
+{
+  "name": "Accio Work",
+  "description": "Autonomous AI business workspace for global sourcing, creative briefs, multi-agent collaboration, plugins, skills, connectors, knowledge base, and messaging channels.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
