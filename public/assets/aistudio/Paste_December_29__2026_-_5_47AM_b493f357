@@ -1,0 +1,1589 @@
+maintain to use this setup for fsmarketing
+
+Final cloudflare standard domain format.
+
+Correct. The professional convention is to avoid repeating /api unnecessarily.
+
+For FSMarketing, I recommend:
+
+Recommended standard
+https://api.fsmarketing.pro/v1/
+
+Not:
+
+https://api.fsmarketing.pro/api/v1/
+
+Why?
+
+The hostname already identifies the service as an API. Adding /api again is redundant unless you have a specific routing or compatibility requirement.
+
+Recommended URL conventions
+
+Service
+
+Professional URL
+
+Website
+
+https://fsmarketing.pro/
+
+Application
+
+https://app.fsmarketing.pro/
+
+Admin
+
+https://admin.fsmarketing.pro/
+
+REST API
+
+https://api.fsmarketing.pro/v1/
+
+API health
+
+https://api.fsmarketing.pro/health
+
+API documentation
+
+https://api.fsmarketing.pro/docs
+
+OpenAPI schema
+
+https://api.fsmarketing.pro/openapi.json
+
+MCP
+
+https://mcp.fsmarketing.pro/mcp
+
+MCP health
+
+https://mcp.fsmarketing.pro/health
+
+Webhooks
+
+https://hooks.fsmarketing.pro/v1/inbound/
+
+Documentation site
+
+https://docs.fsmarketing.pro/
+
+Status
+
+https://status.fsmarketing.pro/
+
+REST resource examples
+
+Use resource-oriented paths:
+
+GET    /v1/products
+GET    /v1/products/{id}
+POST   /v1/products
+PATCH  /v1/products/{id}
+DELETE /v1/products/{id}
+
+GET    /v1/videos
+POST   /v1/videos
+GET    /v1/jobs/{id}
+POST   /v1/jobs
+
+GET    /v1/integrations
+GET    /v1/analytics
+My final naming rule for HillStreet
+
+Component
+
+Convention
+
+API hostname
+
+api.domain.com
+
+API version
+
+/v1/
+
+MCP hostname
+
+mcp.domain.com
+
+MCP endpoint
+
+/mcp
+
+Webhook hostname
+
+hooks.domain.com
+
+Webhook version
+
+/v1/inbound/
+
+Documentation
+
+docs.domain.com
+
+Admin
+
+admin.domain.com
+
+Application
+
+app.domain.com
+
+Cloudflare supports attaching Workers to Custom Domains, with the Worker handling paths on that hostname. 
+
+Cloudflare Workers docs+1
+Final decision: Standardize on api.fsmarketing.pro/v1/, mcp.fsmarketing.pro/mcp, and hooks.fsmarketing.pro/v1/. Do not use /api/api/ or /api/v1/ without a deliberate compatibility reason.
+
+
+
+
+
+HillStreet Standard Domain & Cloudflare Architecture Template
+
+This should become the reusable infrastructure standard for FSMarketing, Open Connect, Open System, Open Box, and future HillStreet projects.
+
+The template uses a consistent naming convention, URL structure, API versioning, MCP transport, webhook routing, Cloudflare infrastructure, security controls, and deployment validation.
+
+Recommended reusable standard · v1.0
+1. Master project configuration
+
+Use this as the starting specification for every new project.
+
+
+standard:
+  name: hillstreet-domain-standard
+  version: "1.0.0"
+
+project:
+  name: "<project-name>"
+  slug: "<project-slug>"
+  domain: "<domain.com>"
+  organization: "hillstreet-org"
+  environment: "production"
+
+domains:
+  website: "<domain.com>"
+  www: "www.<domain.com>"
+  app: "app.<domain.com>"
+  admin: "admin.<domain.com>"
+  api: "api.<domain.com>"
+  mcp: "mcp.<domain.com>"
+  hooks: "hooks.<domain.com>"
+  docs: "docs.<domain.com>"
+  status: "status.<domain.com>"
+  cdn: "cdn.<domain.com>"
+  auth: "auth.<domain.com>"
+  oauth: "oauth.<domain.com>"
+
+endpoints:
+  api_base: "https://api.<domain.com>"
+  api_version: "/v1"
+  api_health: "/health"
+  api_docs: "/docs"
+  api_openapi: "/openapi.json"
+
+  mcp_endpoint: "https://mcp.<domain.com>/mcp"
+  mcp_health: "/health"
+
+  hooks_base: "https://hooks.<domain.com>"
+  hooks_version: "/v1/inbound"
+
+  docs_base: "https://docs.<domain.com>"
+  status_base: "https://status.<domain.com>"
+
+cloudflare:
+  dns: true
+  ssl_tls: true
+  proxy: true
+  workers: true
+  d1: true
+  r2: true
+  queues: true
+  workflows: true
+  service_bindings: true
+  secrets: true
+
+security:
+  authentication: required
+  authorization: required
+  rate_limiting: true
+  webhook_signature_validation: true
+  replay_protection: true
+  audit_logging: true
+  cors_allowlist: true
+
+deployment:
+  inventory_first: true
+  preserve_existing_services: true
+  validate_before_cutover: true
+  production_smoke_tests: true
+  rollback_plan_required: true
+2. Standard domain directory
+
+Every project follows the same structure.
+
+Priority
+
+Hostname
+
+Function
+
+P0
+
+domain.com
+
+Public website
+
+P0
+
+api.domain.com
+
+REST API
+
+P0
+
+mcp.domain.com
+
+MCP server
+
+P0
+
+hooks.domain.com
+
+Webhook gateway
+
+P1
+
+app.domain.com
+
+Application
+
+P1
+
+admin.domain.com
+
+Administration
+
+P1
+
+auth.domain.com
+
+Authentication
+
+P1
+
+docs.domain.com
+
+Documentation
+
+P1
+
+status.domain.com
+
+Service status
+
+P2
+
+cdn.domain.com
+
+Media delivery
+
+P2
+
+oauth.domain.com
+
+OAuth service
+
+P2
+
+dev.domain.com
+
+Development
+
+P2
+
+sandbox.domain.com
+
+Testing
+
+P0 means core service endpoints, not that every project must launch all four services simultaneously.
+
+3. Universal URL routing standard
+
+This is the common URL structure to preserve across projects.
+
+REST API
+
+Base URL: https://api.domain.com
+
+/health
+/ready
+/version
+/docs
+/openapi.json
+
+/v1/auth
+/v1/users
+/v1/projects
+/v1/products
+/v1/jobs
+/v1/media
+/v1/integrations
+/v1/analytics
+/v1/webhooks
+Rules:
+
+No redundant /api prefix.
+
+Use /v1 for the first stable API version.
+
+Use nouns for resources.
+
+Use HTTP methods to describe operations.
+
+Keep health endpoints outside versioned routes.
+
+MCP
+
+Base URL: https://mcp.domain.com/mcp
+
+/mcp
+/health
+/ready
+/version
+Rules:
+
+/mcp is the Streamable HTTP protocol endpoint.
+
+Keep MCP separate from ordinary REST routes.
+
+Use authenticated and scoped access.
+
+Keep tool names consistent and capability-oriented.
+
+Webhooks
+
+Base URL: https://hooks.domain.com
+
+/health
+/ready
+/v1/inbound/github
+/v1/inbound/tiktok
+/v1/inbound/zapier
+/v1/inbound/apify
+/v1/inbound/cloudflare
+/v1/outbound
+Rules:
+
+Verify provider signatures.
+
+Validate payloads.
+
+Implement idempotency.
+
+Prevent replay attacks.
+
+Return appropriate HTTP responses.
+
+Process long-running work asynchronously.
+
+4. Standard Cloudflare infrastructure
+
+Use this as the logical architecture, adapting the number of Workers to the actual application.
+
+Domain and Edge Layer
+
+Cloudflare DNS · SSL/TLS · WAF · Rate Limiting
+
+Web Worker
+
+Website · App · Admin
+
+API Worker
+
+REST · OpenAPI
+
+MCP Worker
+
+Tools · Resources · Prompts
+
+Hooks Worker
+
+Inbound · Outbound events
+
+Private service and data layer
+
+D1
+
+Relational database
+R2
+
+Object storage
+Queues
+
+Async processing
+Workflows
+
+Durable orchestration
+Secrets
+
+Credentials
+Bindings
+
+Internal communication
+Important architectural rule: Do not automatically create one Worker per hostname. Start with service boundaries, isolate security-sensitive components, and use Cloudflare Service Bindings for internal calls where appropriate.
+
+5. Environment naming standard
+
+Separate environments without creating inconsistent production URLs.
+
+Environment
+
+Domain pattern
+
+Production
+
+api.domain.com
+
+Staging
+
+api.staging.domain.com
+
+Development
+
+api.dev.domain.com
+
+Local
+
+localhost
+
+Apply the same pattern to mcp, hooks, app, and admin.
+
+Use separate environment-specific secrets, databases, storage buckets and queues. Never let staging or development accidentally share production write access.
+
+6. Resource naming convention
+
+Use lowercase kebab-case and consistent project prefixes.
+
+Example for FSMarketing:
+
+Resource
+
+Name
+
+Main Worker
+
+fsmarketing-web
+
+API Worker
+
+fsmarketing-api
+
+MCP Worker
+
+fsmarketing-mcp
+
+Hooks Worker
+
+fsmarketing-hooks
+
+Database
+
+fsmarketing-db
+
+Media bucket
+
+fsmarketing-media
+
+Queue
+
+fsmarketing-jobs
+
+Workflow
+
+fsmarketing-video-workflow
+
+Secrets environment
+
+production
+
+Backup
+
+fsmarketing-master-backups-os
+
+For another project, replace fsmarketing with its project slug.
+
+7. Security and operational baseline
+
+Area
+
+Standard
+
+TLS
+
+HTTPS everywhere
+
+DNS
+
+Cloudflare-managed DNS
+
+API authentication
+
+OAuth 2.0 / JWT where appropriate
+
+MCP authentication
+
+OAuth or supported authenticated access
+
+Authorization
+
+Role and permission scopes
+
+Webhooks
+
+Signature verification
+
+Rate limiting
+
+Per route and identity
+
+CORS
+
+Explicit origin allowlist
+
+Secrets
+
+Cloudflare Worker secrets
+
+Database
+
+Least-privilege access
+
+Logging
+
+Structured logs and audit events
+
+Monitoring
+
+Health, readiness and error monitoring
+
+Backups
+
+Verified recovery process
+
+8. Reusable implementation prompt
+
+Use this prompt with OpenClaw, OpenCode, Codex or another engineering agent whenever you want to apply the standard to a project.
+
+HILLSTREET — UNIVERSAL DOMAIN & CLOUDFLARE IMPLEMENTATION STANDARD
+
+Standard: HillStreet Domain Architecture v1.0.0
+
+Objective
+
+Implement the standardized production domain, API, MCP, webhook and Cloudflare architecture for the specified project.
+
+Project configuration
+
+Project: [PROJECT_NAME]
+
+Project slug: [PROJECT_SLUG]
+
+Primary domain: [DOMAIN]
+
+GitHub repository: [GITHUB_REPOSITORY]
+
+Cloudflare account: Primary
+
+Organization: hillstreet-org
+
+Environment: production
+
+1. Standard hostnames
+
+Use the following conventions:
+
+https://[DOMAIN] — public website
+
+https://www.[DOMAIN] — canonical redirect
+
+https://app.[DOMAIN] — application
+
+https://admin.[DOMAIN] — administration
+
+https://api.[DOMAIN] — REST API
+
+https://mcp.[DOMAIN]/mcp — MCP Streamable HTTP
+
+https://hooks.[DOMAIN] — webhook gateway
+
+https://docs.[DOMAIN] — documentation
+
+https://status.[DOMAIN] — service status
+
+https://cdn.[DOMAIN] — media delivery
+
+https://auth.[DOMAIN] — authentication
+
+https://oauth.[DOMAIN] — OAuth service
+
+Only implement hostnames needed by the application.
+
+2. API conventions
+
+Base: https://api.[DOMAIN]
+
+/health
+
+/ready
+
+/version
+
+/docs
+
+/openapi.json
+
+/v1/*
+
+Do not duplicate the API prefix.
+
+Use resource-oriented REST routes, consistent HTTP methods, appropriate status codes, pagination, validation and versioning.
+
+3. MCP conventions
+
+Endpoint: https://mcp.[DOMAIN]/mcp
+
+Implement the official MCP transport, protocol lifecycle, authentication, session handling where required, capability discovery and tool execution.
+
+Keep MCP separate from REST API routing.
+
+4. Webhook conventions
+
+Base: https://hooks.[DOMAIN]
+
+Use /v1/inbound/{provider} and /v1/outbound.
+
+Implement signature verification, idempotency, replay protection, payload validation and asynchronous processing.
+
+5. Cloudflare infrastructure
+
+Inspect and configure the required:
+
+DNS and SSL/TLS
+
+Workers and Custom Domains
+
+Worker Routes where appropriate
+
+D1 databases
+
+R2 buckets
+
+Queues
+
+Workflows
+
+Service Bindings
+
+Worker secrets
+
+WAF and rate limiting
+
+Monitoring and logs
+
+Use internal bindings instead of unnecessary public network calls.
+
+6. Security
+
+Enforce authentication, authorization, least privilege, secret isolation, CORS allowlists, input validation, audit logging and environment separation.
+
+Never expose credentials in source code, logs, frontend bundles or API responses.
+
+7. Mandatory execution procedure
+
+Phase 1 — Inventory
+
+Inspect repository and branches.
+
+Inspect existing DNS records.
+
+Inventory Workers, routes, bindings and secrets.
+
+Identify existing API and MCP endpoints.
+
+Identify dependencies and production traffic.
+
+Preserve working infrastructure.
+
+Phase 2 — Architecture
+
+Prepare the domain mapping.
+
+Prepare the Worker routing design.
+
+Map API, MCP and webhook responsibilities.
+
+Identify missing resources and dependencies.
+
+Produce implementation and rollback plans.
+
+Phase 3 — Implementation
+
+Implement missing routes and services.
+
+Configure Cloudflare resources.
+
+Update application configuration.
+
+Update documentation.
+
+Preserve backward compatibility where needed.
+
+Phase 4 — Validation
+
+Verify DNS and certificates.
+
+Test every HTTP endpoint.
+
+Test API authentication.
+
+Test MCP initialization and tool discovery.
+
+Test webhook verification and idempotency.
+
+Test database and storage bindings.
+
+Run existing project tests and security checks.
+
+Phase 5 — Deployment
+
+Deploy to staging first.
+
+Verify staging.
+
+Obtain production authorization if required.
+
+Deploy production.
+
+Run production smoke tests.
+
+Verify actual endpoint responses.
+
+Record deployment identifiers and audit evidence.
+
+8. Cost and change controls
+
+Prefer Cloudflare free-tier resources.
+
+No paid fallback without explicit authorization.
+
+Do not delete existing infrastructure without verified replacement.
+
+Do not rotate or revoke credentials unnecessarily.
+
+No production cutover before successful validation.
+
+Maintain rollback instructions.
+
+9. Completion report
+
+Provide:
+
+Confirmed existing infrastructure.
+
+Implemented changes.
+
+DNS and hostname mapping.
+
+Worker and service inventory.
+
+API/MCP/webhook test results.
+
+Security validation.
+
+Deployment identifiers.
+
+Outstanding blockers.
+
+Rollback instructions.
+
+Evidence-backed production status.
+
+Never declare completion based on configuration alone. Confirm actual deployed behavior.
+
+Final requirement: All HillStreet projects must follow this domain, API, MCP and webhook naming convention unless a documented project-specific exception is approved.
+
+9. FSMarketing example configuration
+
+
+project:
+  name: FSMarketing
+  slug: fsmarketing
+  domain: fsmarketing.pro
+  repository: hillstreet-org/fsmarketing
+
+production:
+  website: https://fsmarketing.pro
+  app: https://app.fsmarketing.pro
+  admin: https://admin.fsmarketing.pro
+  api: https://api.fsmarketing.pro
+  api_version: /v1
+  mcp: https://mcp.fsmarketing.pro/mcp
+  hooks: https://hooks.fsmarketing.pro
+  docs: https://docs.fsmarketing.pro
+  status: https://status.fsmarketing.pro
+  cdn: https://cdn.fsmarketing.pro
+
+api:
+  health: /health
+  ready: /ready
+  docs: /docs
+  openapi: /openapi.json
+  version: /v1
+
+mcp:
+  transport: streamable-http
+  endpoint: /mcp
+
+hooks:
+  inbound: /v1/inbound
+  outbound: /v1/outbound
+
+infrastructure:
+  provider: cloudflare
+  database: fsmarketing-db
+  storage: fsmarketing-media
+  queue: fsmarketing-jobs
+  workflow: fsmarketing-video-workflow
+10. Standard adoption checklist
+
+Standard adoption
+
+0/7
+
+Approve HillStreet domain standard v1.0.0
+Create reusable configuration template in Open Connect
+Apply standard to FSMarketing
+Validate existing Cloudflare DNS and Workers
+Document API and MCP conventions
+Create reusable deployment and verification workflow
+Apply standard to other HillStreet projects
+My architectural recommendation: Make this a canonical specification inside hillstreet-org/open-connect, under a reusable infrastructure standards directory, rather than maintaining different domain conventions in each repository.
+
+Suggested structure:
+
+open-connect/
+└── standards/
+    └── infrastructure/
+        └── cloudflare/
+            ├── README.md
+            ├── domain-standard.yaml
+            ├── api-standard.md
+            ├── mcp-standard.md
+            ├── webhook-standard.md
+            ├── security-standard.md
+            ├── worker-architecture.md
+            ├── environment-standard.md
+            ├── deployment-checklist.md
+            └── templates/
+                ├── project-config.yaml
+                └── implementation-prompt.md
+This creates one source of truth that future projects can reference, inherit and validate against. It is a proposed repository structure, not yet committed or deployed.
+
+
+
+
+
+HillStreet — Standard Development Platform Architecture
+
+Your common applications should become a shared development and operations stack used by every project, rather than configuring separate infrastructure standards from scratch for each repository.
+
+I recommend organizing your platforms into eight functional layers:
+
+Source code and version control
+
+Containerization and artifact registry
+
+Cloud infrastructure and deployment
+
+Authentication and identity
+
+Project management and engineering tracking
+
+Error monitoring and observability
+
+Knowledge management and documentation
+
+Optional container runtime for workloads Cloudflare Workers cannot handle.
+
+The preferred architecture is Cloudflare-first, GitHub-centered, Docker-compatible, and free-first.
+
+1. Your common application stack
+
+HillStreet Shared Engineering Stack
+
+Common platform services · reusable across projects
+
+Skoltech Mobile Robotics
+GitHub
+
+Source code, repositories, pull requests, CI/CD
+
+Platform
+
+Docker: DockerHUB. Simplificando o compartilhamento de… | by Hugo Habbema | Medium
+Docker Hub
+
+Container images and registries
+
+Platform
+
+Posts tagged "WARP" — Cloudflare Blog
+Cloudflare
+
+DNS, Workers, storage, API and deployment
+
+Dashboard
+
+A Complete Guide Of Clerk Authenticator
+Clerk
+
+Authentication, sessions and user identity
+
+Dashboard
+
+Product Manager @ Linear
+Linear
+
+Issues, projects, cycles and roadmaps
+
+Platform
+
+Vue Fes Japan 2025 - Sentry
+Sentry
+
+Errors, exceptions and performance monitoring
+
+Platform
+
+Notion: The minimalist revolution in the AI world | by Annesha Chatterjee | Medium
+Notion
+
+Central knowledge and operational workspace
+
+Platform
+
+Logos | Brand assets
+GitBook
+
+Technical documentation and developer portals
+
+Platform
+
+Optional container runtime
+
+Google Cloud Run
+
+Managed Docker containers
+
+Platform
+Render
+
+Alternative application hosting
+
+Platform
+2. Responsibility matrix — what each platform owns
+
+This separation is important. Avoid using two platforms as competing sources of truth.
+
+Platform
+
+Primary responsibility
+
+Shared or project-specific
+
+GitHub
+
+Code and source control
+
+Both
+
+Docker Hub
+
+Container image distribution
+
+Shared registry, project images
+
+Cloudflare
+
+DNS, hosting, APIs, storage
+
+Shared account, isolated resources
+
+Clerk
+
+User identity and authentication
+
+Shared organization, separate apps
+
+Linear
+
+Engineering issues and project tracking
+
+Shared workspace, separate projects
+
+Sentry
+
+Error monitoring
+
+Shared organization, separate projects
+
+Notion
+
+Internal knowledge and operations
+
+Shared workspace
+
+GitBook
+
+Published technical documentation
+
+Shared organization, separate spaces
+
+Cloud Run
+
+Specialized container hosting
+
+Project-specific
+
+Render
+
+Alternative application hosting
+
+Project-specific
+
+Recommended ownership model
+
+Shared organizational infrastructure
+
+GitHub organization: hillstreet-org
+
+Primary Cloudflare account
+
+Docker Hub organization/registry
+
+Shared Linear workspace
+
+Shared Sentry organization
+
+Shared Notion workspace
+
+Shared GitBook organization
+
+Independent project resources
+
+Separate repository
+
+Separate Cloudflare Workers and environments
+
+Separate D1 databases and R2 buckets
+
+Separate Clerk application
+
+Separate Sentry project
+
+Separate Linear project
+
+Separate documentation space where appropriate
+
+Separate deployment configuration
+
+One distinction: shared accounts do not mean shared production data. Each application should have its own security boundaries, environment variables, database permissions and deployment configuration.
+
+3. Recommended platform allocation
+
+Platform
+
+My recommendation
+
+GitHub
+
+Primary
+Canonical source of truth
+Docker Hub
+
+Primary
+Container image registry
+Cloudflare
+
+Primary
+Default infrastructure
+Clerk
+
+Primary
+Application identity
+Linear
+
+Primary
+Engineering tracking
+Sentry
+
+Primary
+Error monitoring
+Notion
+
+Primary
+Internal knowledge
+GitBook
+
+Primary
+Technical documentation
+Cloud Run
+
+Optional
+Container execution
+Render
+
+Fallback
+Alternative hosting
+When should Cloud Run or Render be used?
+
+Prefer Cloudflare Workers for:
+
+REST APIs and lightweight services.
+
+MCP endpoints.
+
+Webhooks.
+
+Authentication integration.
+
+Background job orchestration.
+
+Event-driven processing.
+
+Use a container runtime only when the workload needs:
+
+Conventional long-running server processes.
+
+Native binaries or system dependencies.
+
+Longer execution time.
+
+Frameworks incompatible with the Workers runtime.
+
+Specialized Docker environments.
+
+For example, a Python FastAPI application with FFmpeg may be a candidate for container execution rather than forcing all processing into Workers.
+
+My preference: Cloud Run before Render when a conventional container is genuinely necessary. Render is an alternative, not a second default runtime.
+
+4. Free-first operating policy
+
+Your infrastructure standard should enforce these policies:
+
+cost_policy:
+  currency: USD
+  monthly_budget: 0
+  max_cost_usd: 0
+  allow_paid_fallback: false
+  require_approval_for_paid_services: true
+  require_usage_monitoring: true
+  stop_on_quota_exhaustion: true
+  preserve_existing_resources: true
+The following are important free-plan limitations to account for:
+
+Platform
+
+Free allowance / limitation
+
+Operational decision
+
+Cloudflare Workers
+
+100,000 requests/day, 10 ms CPU per invocation
+
+Primary runtime for lightweight services
+
+GitHub
+
+Free private-repository Actions allocation is limited
+
+Optimize CI and avoid unnecessary builds
+
+Docker Hub
+
+Personal plan: one private repository, 200 authenticated pulls per six hours
+
+Prefer public images where appropriate; protect private images
+
+Clerk
+
+50,000 retained users per application on Hobby
+
+Suitable starting identity provider
+
+Sentry
+
+Developer plan supports one user
+
+Suitable for solo development
+
+GitBook
+
+Free individual plan
+
+Use for individual documentation
+
+Render
+
+Free services sleep after 15 minutes idle; no persistent local filesystem
+
+Development and previews, not critical production
+
+Cloud Run
+
+Monthly compute and request free allowances, subject to region and billing rules
+
+Optional container runtime with strict cost controls
+
+Sources: 
+
+Cloudflare Workers docs+7
+A few important qualifications:
+
+Cloudflare: exceeding a Free-plan quota can cause requests or operations to fail. Do not assume automatic free capacity.
+
+Docker Hub: public image distribution is useful, but never put credentials or proprietary application data inside public images.
+
+Clerk: use separate development and production instances and verify feature entitlements before depending on them.
+
+GitBook: the free individual plan is not equivalent to a free collaborative documentation organization.
+
+Render: free hosting is not a reliable always-on production runtime. Its own documentation explicitly advises against production use.
+
+Cloud Run: a free allowance is not the same as a guaranteed $0 bill. Billing configuration and other Google Cloud services can introduce charges.
+
+For your strict zero-cost policy, Cloud Run and Render should remain disabled unless the required workload has a verified free execution path.
+
+5. Standard development lifecycle
+
+This is how I recommend connecting all your platforms.
+
+GitHub — Source of truth
+
+Repository · Branches · Pull Requests · Actions
+
+Docker Hub — Build artifacts
+
+Build · Tag · Scan · Store images
+
+Cloudflare — Deployment
+
+Workers · DNS · D1 · R2 · Queues · Workflows
+
+Clerk
+
+Identity and access
+Sentry
+
+Errors and performance
+Linear
+
+Engineering work
+Notion + GitBook
+
+Knowledge and documentation
+The lifecycle should work as follows:
+
+Create project and repository in GitHub.
+
+Register the project in Linear.
+
+Define architecture and technical decisions in Notion.
+
+Develop and test using the project repository.
+
+Build Docker images only for workloads that need containers.
+
+Run CI checks and security validation.
+
+Deploy Cloudflare services.
+
+Configure Clerk authentication.
+
+Configure Sentry monitoring.
+
+Publish technical documentation to GitBook.
+
+Verify production and update Linear and Notion with evidence.
+
+Important: Docker Hub is an artifact registry, not a mandatory deployment step for every Worker. Cloudflare Workers can be deployed directly from source using Wrangler and GitHub Actions. Only build container images for containerized workloads.
+
+6. Reusable project configuration
+
+I recommend adding this as the canonical shared configuration for all HillStreet projects.
+
+
+# HillStreet Shared Development Platform Standard
+# Version 1.0.0
+
+organization:
+  name: HillStreet Information Technology Services
+  github: hillstreet-org
+
+project:
+  name: "<project-name>"
+  slug: "<project-slug>"
+  domain: "<domain.com>"
+  repository: "hillstreet-org/<project-slug>"
+
+platforms:
+  source_control:
+    provider: github
+    organization: hillstreet-org
+    enabled: true
+
+  container_registry:
+    provider: dockerhub
+    enabled: true
+    repository_pattern: "<organization>/<project-slug>"
+
+  infrastructure:
+    provider: cloudflare
+    account: primary
+    enabled: true
+    dns: true
+    workers: true
+    d1: true
+    r2: true
+    queues: true
+    workflows: true
+
+  authentication:
+    provider: clerk
+    enabled: true
+    isolated_application: true
+
+  project_management:
+    provider: linear
+    enabled: true
+    isolated_project: true
+
+  monitoring:
+    provider: sentry
+    enabled: true
+    isolated_project: true
+
+  knowledge:
+    provider: notion
+    enabled: true
+    isolated_project_space: true
+
+  documentation:
+    provider: gitbook
+    enabled: true
+    project_documentation: true
+
+  optional_runtime:
+    provider: none
+    alternatives:
+      - cloud-run
+      - render
+    enabled: false
+    require_free_quota: true
+    require_cost_approval: true
+
+cost_policy:
+  max_cost_usd: 0
+  allow_paid_fallback: false
+  max_concurrency: 3
+  max_steps: 12
+  max_delegation_depth: 3
+  on_quota_exhausted: queue
+  preserve_existing_resources: true
+
+engineering:
+  lowercase_kebab_case: true
+  inventory_before_changes: true
+  tests_required: true
+  pull_request_required: true
+  production_validation_required: true
+  rollback_required: true
+
+security:
+  separate_production_and_development: true
+  secret_management: true
+  least_privilege: true
+  audit_logging: true
+  no_public_credentials: true
+7. Recommended repository structure
+
+I would centralize the standard in Open Connect, then reference it from each project.
+
+hillstreet-org/
+│
+├── open-connect/
+│   └── standards/
+│       └── engineering/
+│           ├── README.md
+│           ├── platform-standard.yaml
+│           ├── domain-standard.yaml
+│           ├── security-standard.md
+│           ├── deployment-standard.md
+│           ├── cost-policy.yaml
+│           ├── integration-standard.md
+│           └── templates/
+│               ├── project-config.yaml
+│               ├── github-actions/
+│               ├── docker/
+│               ├── cloudflare/
+│               ├── clerk/
+│               ├── linear/
+│               ├── sentry/
+│               ├── notion/
+│               └── gitbook/
+│
+├── fsmarketing/
+├── open-system/
+├── open-box/
+└── future-projects/
+Integration responsibilities
+
+Integration
+
+Standard integration
+
+GitHub
+
+Repository, PR, Actions and releases
+
+Docker Hub
+
+Image build, tag, push and pull
+
+Cloudflare
+
+DNS, Workers, deployment and storage
+
+Clerk
+
+Authentication and user management
+
+Linear
+
+Issues, projects and milestones
+
+Sentry
+
+Error reporting and release tracking
+
+Notion
+
+Architecture decisions and operational records
+
+GitBook
+
+Published technical documentation
+
+Each project should reference the central standard instead of copying and independently modifying its rules.
+
+8. Implementation priorities
+
+Recommended rollout
+
+Priority order
+P0 — Foundation
+
+GitHub organization, Cloudflare account, domain conventions, secrets and project configuration.
+
+P0 — Engineering automation
+
+GitHub Actions, pull-request checks, release workflows and deployment validation.
+
+P1 — Application services
+
+Clerk, Cloudflare Workers, D1, R2, API, MCP and webhooks.
+
+P1 — Observability and project tracking
+
+Sentry and Linear integrations.
+
+P2 — Knowledge and documentation
+
+Notion and GitBook synchronization.
+
+P2 — Container runtime
+
+Docker Hub and optional Cloud Run/Render integration when technically necessary.
+
+9. Official platform documentation
+
+These are the primary references to use when building the integration templates.
+
+GitHub Actions
+
+Documentation
+Docker Hub
+
+Documentation
+Cloudflare Workers
+
+Documentation
+Clerk
+
+Documentation
+Linear API
+
+Documentation
+Sentry
+
+Documentation
+Notion API
+
+Documentation
+GitBook API
+
+Documentation
+Google Cloud Run
+
+Documentation
+Render
+
+Documentation
+Final architecture decision
+
+I recommend naming this overall specification:
+
+HillStreet Engineering Platform Standard
+
+HSEPS · Version 1.0.0
+
+One shared engineering ecosystem. Independent project infrastructure.
+
+GitHub = source of truth
+
+Docker Hub = container registry
+
+Cloudflare = primary infrastructure
+
+Clerk = identity
+
+Linear = engineering operations
+
+Sentry = observability
+
+Notion = internal knowledge
+
+GitBook = developer documentation
+
+Cloud Run = optional container runtime
+
+Render = development/preview fallback
+
+Operating policy: $0 budget · No paid fallback · Evidence-based deployments
+
+One additional architectural recommendation: Open Connect should eventually act as the central integration control plane for these services. Each project registers its repository, domain, Cloudflare resources, Clerk application, Linear project, Sentry project and documentation space. Open Connect can then validate configuration consistency and deployment health without forcing all projects to share databases or credentials.
+
+The next logical deliverable is to implement this specification in hillstreet-org/open-connect and create a reusable project bootstrap template. This answer defines the standard; no accounts, repositories or deployments have been modified yet. 
