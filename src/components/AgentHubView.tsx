@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   BookOpen,
@@ -7,16 +7,16 @@ import {
   Download,
   ExternalLink,
   Layers,
+  Loader2,
   Search,
   Sparkles,
   Store,
 } from 'lucide-react';
 import {
-  AGENT_HUB_AGENTS,
   AGENT_HUB_AGENTS_URL,
   AGENT_HUB_AGENT_VS_SKILL,
   AGENT_HUB_ANATOMY,
-  AGENT_HUB_CARDS,
+  AGENT_HUB_DOMAIN_SLUGS,
   AGENT_HUB_DOWNLOAD_URL,
   AGENT_HUB_FEATURED,
   AGENT_HUB_HELP_URL,
@@ -26,7 +26,6 @@ import {
   AGENT_HUB_LEGAL,
   AGENT_HUB_LISTING_FILTERS,
   AGENT_HUB_SEARCH_URL,
-  AGENT_HUB_SKILLS,
   AGENT_HUB_SKILLS_URL,
   AGENT_HUB_TAGLINE,
   AGENT_HUB_TOPIC,
@@ -38,11 +37,24 @@ import {
 } from '../data/agentHub';
 
 type KindTab = 'all' | 'agent' | 'skill';
+type CardsModule = typeof import('../data/agentHubCards');
+
+/** Cards rendered per "加载更多" step. */
+const PAGE_SIZE = 24;
+
+/** Domain filter chips: "all" plus each display label paired with its group slug. */
+const DOMAIN_FILTERS: Array<{ slug: string; label: string }> = [
+  { slug: 'all', label: '全部领域' },
+  ...AGENT_HUB_LISTING_FILTERS.domains.flatMap((label, index) => {
+    const slug = AGENT_HUB_DOMAIN_SLUGS[index];
+    return slug ? [{ slug, label }] : [];
+  }),
+];
 
 function CardTile({ card }: { card: AgentHubCard }) {
-  const href = `${AGENT_HUB_SEARCH_URL}?q=${encodeURIComponent(card.name)}&sort=relevance&page=0&starredOnly=false&type=${
-    card.kind === 'agent' ? 'AGENT' : 'SKILL'
-  }`;
+  const href = `${AGENT_HUB_URL}/space/${encodeURIComponent(card.namespace)}/${encodeURIComponent(card.slug)}`;
+  const shownLabels = card.labels.slice(0, 3);
+  const extraLabels = card.labels.length - shownLabels.length;
   return (
     <a
       href={href}
@@ -80,7 +92,7 @@ function CardTile({ card }: { card: AgentHubCard }) {
       </p>
 
       <div className="mt-auto pt-3 flex flex-wrap items-center gap-1.5">
-        {card.labels.map((label) => (
+        {shownLabels.map((label) => (
           <span
             key={label}
             className="rounded bg-[#F4F4F5] dark:bg-[#232329] px-1.5 py-0.5 text-[10.5px] text-[#52525B] dark:text-[#A1A1AA]"
@@ -88,7 +100,17 @@ function CardTile({ card }: { card: AgentHubCard }) {
             {label}
           </span>
         ))}
-        <span className="ml-auto text-[10.5px] text-[#9CA3AF] dark:text-[#71717A]">{card.badge}</span>
+        {extraLabels > 0 && (
+          <span
+            className="rounded bg-[#F4F4F5] dark:bg-[#232329] px-1.5 py-0.5 text-[10.5px] text-[#71717A] dark:text-[#8E8E98]"
+            title={card.labels.slice(3).join('、')}
+          >
+            +{extraLabels}
+          </span>
+        )}
+        <span className="ml-auto text-[10.5px] text-[#9CA3AF] dark:text-[#71717A] whitespace-nowrap">
+          {card.badge}
+        </span>
       </div>
     </a>
   );
@@ -112,12 +134,38 @@ function StepList({ steps }: { steps: string[] }) {
 export function AgentHubView() {
   const [query, setQuery] = useState('');
   const [kindTab, setKindTab] = useState<KindTab>('all');
+  const [domain, setDomain] = useState<string>('all');
+  const [visible, setVisible] = useState(PAGE_SIZE);
   const [installOpen, setInstallOpen] = useState(true);
+  const [catalogue, setCatalogue] = useState<CardsModule | null>(null);
+  const [catalogueFailed, setCatalogueFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  // The full catalogue (790 rows) lives in its own module so it is fetched as a
+  // separate chunk instead of bloating the main bundle.
+  useEffect(() => {
+    let alive = true;
+    setCatalogueFailed(false);
+    import('../data/agentHubCards')
+      .then((mod) => {
+        if (alive) setCatalogue(mod);
+      })
+      .catch(() => {
+        if (alive) setCatalogueFailed(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [attempt]);
+
+  const cards = catalogue?.AGENT_HUB_CARDS;
 
   const filtered = useMemo(() => {
+    if (!cards) return [];
     const q = query.trim().toLowerCase();
-    return AGENT_HUB_CARDS.filter((card) => {
+    return cards.filter((card) => {
       if (kindTab !== 'all' && card.kind !== kindTab) return false;
+      if (domain !== 'all' && !card.groups.includes(domain)) return false;
       if (!q) return true;
       return (
         card.name.toLowerCase().includes(q) ||
@@ -126,7 +174,11 @@ export function AgentHubView() {
         card.labels.some((l) => l.toLowerCase().includes(q))
       );
     });
-  }, [query, kindTab]);
+  }, [cards, query, kindTab, domain]);
+
+  useEffect(() => {
+    setVisible(PAGE_SIZE);
+  }, [query, kindTab, domain]);
 
   const searchHref = `${AGENT_HUB_SEARCH_URL}?q=${encodeURIComponent(query.trim())}&sort=relevance&page=0&starredOnly=false&type=${
     kindTab === 'skill' ? 'SKILL' : 'AGENT'
@@ -232,10 +284,8 @@ export function AgentHubView() {
                 <div className="text-[11px] text-[#71717A] dark:text-[#8E8E98]">个智能体（实时站）</div>
               </div>
               <div className="rounded-2xl border border-[#E5E7EB] dark:border-[#2F2F36] bg-white/80 dark:bg-[#18181C]/80 p-3 text-center">
-                <div className="text-[22px] font-bold text-[#111827] dark:text-white">
-                  {AGENT_HUB_TOTALS.capturedAgents + AGENT_HUB_TOTALS.capturedSkills}
-                </div>
-                <div className="text-[11px] text-[#71717A] dark:text-[#8E8E98]">条已镜像到本页</div>
+                <div className="text-[22px] font-bold text-[#111827] dark:text-white">{AGENT_HUB_TOTALS.skills}</div>
+                <div className="text-[11px] text-[#71717A] dark:text-[#8E8E98]">个技能（实时站）</div>
               </div>
             </div>
           </div>
@@ -296,8 +346,9 @@ export function AgentHubView() {
                 生意实战能力，一站直取
               </h2>
               <p className="text-[12.5px] text-[#71717A] dark:text-[#8E8E98] mt-0.5">
-                已镜像广场第 1 页：{AGENT_HUB_AGENTS.length} 个智能体 · {AGENT_HUB_SKILLS.length} 个技能；实时站共{' '}
-                {AGENT_HUB_TOTALS.capabilities} 个能力 / {AGENT_HUB_TOTALS.agents} 个智能体
+                已全量镜像广场 {AGENT_HUB_TOTALS.capturedAgents} 个智能体 · {AGENT_HUB_TOTALS.capturedSkills} 个技能（共{' '}
+                {AGENT_HUB_TOTALS.capabilities} 个能力）
+                {catalogue ? `；当前筛选命中 ${filtered.length} 条` : ''}
               </p>
             </div>
             <div className="flex items-center gap-1.5">
@@ -325,20 +376,47 @@ export function AgentHubView() {
           </div>
 
           <div className="mb-3 flex flex-wrap gap-1.5">
-            {AGENT_HUB_LISTING_FILTERS.domains.map((domain) => (
-              <span
-                key={domain}
-                className="rounded-full bg-[#F4F4F5] dark:bg-[#1D1D22] px-2.5 py-0.5 text-[11.5px] text-[#71717A] dark:text-[#8E8E98]"
+            {DOMAIN_FILTERS.map((item) => (
+              <button
+                key={item.slug}
+                type="button"
+                onClick={() => setDomain(item.slug)}
+                className={`rounded-full px-2.5 py-0.5 text-[11.5px] border transition-colors ${
+                  domain === item.slug
+                    ? 'bg-[#E8F5EE] border-[#1EAD6F]/50 text-[#0F7A4B] dark:bg-[#123322] dark:border-[#00A66C]/50 dark:text-[#4ADE80]'
+                    : 'bg-[#F4F4F5] dark:bg-[#1D1D22] border-transparent text-[#71717A] dark:text-[#8E8E98] hover:border-[#1EAD6F]/50'
+                }`}
               >
-                {domain}
-              </span>
+                {item.label}
+              </button>
             ))}
           </div>
 
-          {filtered.length === 0 ? (
+          {catalogueFailed ? (
             <div className="rounded-2xl border border-dashed border-[#E5E7EB] dark:border-[#2C2C33] p-8 text-center">
               <p className="text-[13px] text-[#52525B] dark:text-[#A1A1AA]">
-                已镜像的 24 条记录中没有匹配「{query}」的条目。
+                完整目录模块加载失败，暂时只能浏览已内嵌的精选内容。
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCatalogue(null);
+                  setAttempt((prev) => prev + 1);
+                }}
+                className="mt-3 h-9 px-3.5 rounded-full bg-white dark:bg-[#19191D] border border-[#E5E7EB] dark:border-[#2F2F36] text-[12.5px] text-[#27272A] dark:text-[#E4E4E7] inline-flex items-center gap-1.5 hover:border-[#1EAD6F]/60"
+              >
+                重新加载目录
+              </button>
+            </div>
+          ) : !catalogue ? (
+            <div className="rounded-2xl border border-dashed border-[#E5E7EB] dark:border-[#2C2C33] p-8 flex items-center justify-center gap-2 text-[13px] text-[#71717A] dark:text-[#8E8E98]">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              正在加载 {AGENT_HUB_TOTALS.capabilities} 条广场目录…
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-[#E5E7EB] dark:border-[#2C2C33] p-8 text-center">
+              <p className="text-[13px] text-[#52525B] dark:text-[#A1A1AA]">
+                已镜像的 {AGENT_HUB_TOTALS.capabilities} 条记录中没有匹配「{query}」的条目。
               </p>
               <a
                 href={searchHref}
@@ -351,11 +429,27 @@ export function AgentHubView() {
               </a>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {filtered.map((card) => (
-                <CardTile key={card.id} card={card} />
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {filtered.slice(0, visible).map((card) => (
+                  <CardTile key={card.id} card={card} />
+                ))}
+              </div>
+              <div className="mt-4 flex flex-col items-center gap-2">
+                <p className="text-[11.5px] text-[#71717A] dark:text-[#8E8E98]">
+                  已展示 {Math.min(visible, filtered.length)} / {filtered.length} 条
+                </p>
+                {visible < filtered.length && (
+                  <button
+                    type="button"
+                    onClick={() => setVisible((prev) => prev + PAGE_SIZE)}
+                    className="h-9 px-4 rounded-full bg-white dark:bg-[#19191D] border border-[#E5E7EB] dark:border-[#2F2F36] text-[12.5px] text-[#27272A] dark:text-[#E4E4E7] inline-flex items-center gap-1.5 hover:border-[#1EAD6F]/60"
+                  >
+                    加载更多（还有 {filtered.length - visible} 条）
+                  </button>
+                )}
+              </div>
+            </>
           )}
 
           <div className="mt-3 flex flex-wrap gap-2">
@@ -565,8 +659,8 @@ export function AgentHubView() {
         <section className="rounded-2xl border border-[#E5E7EB] dark:border-[#2C2C33] bg-white/60 dark:bg-[#151519] p-4">
           <p className="text-[11.5px] leading-5 text-[#71717A] dark:text-[#8E8E98]">
             本页镜像了 {AGENT_HUB_URL.replace('https://', '')} 的公开内容（采集于 {AGENT_HUB_TOTALS.capturedAt}）：
-            首页推荐、广场第 1 页的 {AGENT_HUB_TOTALS.capturedAgents} 个智能体与 {AGENT_HUB_TOTALS.capturedSkills}{' '}
-            个技能、专题推荐筛选项与帮助中心说明。安装、登录、收藏与订阅请前往实时站完成。
+            首页推荐、广场全量 {AGENT_HUB_TOTALS.capturedAgents} 个智能体与 {AGENT_HUB_TOTALS.capturedSkills}{' '}
+            个技能（共 {AGENT_HUB_TOTALS.capabilities} 个能力）、专题推荐筛选项与帮助中心说明。每张卡片跳转实时站详情页，安装、登录、收藏与订阅请在实时站完成。
           </p>
           <p className="mt-1.5 text-[11.5px] leading-5 text-[#71717A] dark:text-[#8E8E98]">
             安全提示：{AGENT_HUB_LEGAL.safetyNote}
