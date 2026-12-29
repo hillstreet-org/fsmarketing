@@ -31,15 +31,16 @@ GitBook / Notion-ready technical reference modeled after [`morluto/rea`](https:/
 | `/api/rea/blueprint` | GET | Structured architecture manifest JSON |
 | `/mcp` | GET / POST | Streamable HTTP MCP JSON-RPC 2.0 endpoint (`calculate_cbm`, `calculate_uk_duty`, `get_fsmarketing_domains`) |
 
-## Domain & Deployment Naming (`fsmarketing.pro` / `fsmarketing-app`)
+## Domain & Deployment Naming (`fsmarketing.pro`)
 
-1. **GitHub (`hillstreet-org/fsmarketing`)** — Push to `main` to run `.github/workflows/deploy.yml` (`verify` → Docker Hub, Cloudflare Pages `fsmarketing-app`, and optional Cloudflare Worker gateway).
-2. **Root (`https://fsmarketing.pro`)** — Routed via `wrangler.worker.toml` → `https://app.fsmarketing.pro`.
-3. **Web App (`https://app.fsmarketing.pro`)** — Cloudflare Pages project `fsmarketing-app` (`wrangler.toml`).
-4. **API (`https://api.fsmarketing.pro`)** — Proxied by `cloudflare-worker.js` to your Cloud Run / Docker origin (`ORIGIN_URL`).
-5. **MCP (`https://mcp.fsmarketing.pro/mcp`)** — Proxied by `cloudflare-worker.js` directly to origin `/mcp`.
-6. **Docker Hub & Google Cloud Run (`fsmarketing-app`)** — Build with `Dockerfile` (listens on `PORT=3000`, exposes `/api/health` and `/mcp`).
-7. **Clerk / Sentry / Linear / Notion / GitBook** — Configure credentials through environment variables documented in `.env.example` without revoking active tokens.
+1. **GitHub (`hillstreet-org/fsmarketing`)** — push to `main` runs `.github/workflows/deploy.yml`: `verify` (lint, build, Docker build) → `dockerhub` → `cloudflare-edge` (deploys `fsmarketing-docs` and `fsmarketing-status` when `DEPLOY_CF_WORKER=true`).
+2. **Root (`https://fsmarketing.pro`)** — `fsmarketing-api` custom domain; serves the Accio Work SPA bundle published from R2 (`site/` prefix).
+3. **Web App (`https://app.fsmarketing.pro`)** — same Worker; the SPA calls its same-origin `/api/*` backend implemented in `workers/api/spa-api.mjs` (KV workspace, SSE chat, generators).
+4. **API (`https://api.fsmarketing.pro`)** — `workers/api/entry.mjs` wraps the production bundle and adds the standard surface; `/v1/*` maps to the bundle's `/api/*`.
+5. **MCP (`https://mcp.fsmarketing.pro/mcp`)** — zone route `mcp.fsmarketing.pro/*` → `fsmarketing-mcp-gateway` (Clerk JWT) → `fsmarketing-mcp`.
+6. **Webhooks (`https://hooks.fsmarketing.pro`)** — `fsmarketing-hooks` verifies signatures, enforces replay window + KV idempotency, archives to R2 `fsmarketing-media`.
+7. **Docs / Status** — `fsmarketing-docs` renders the live OpenAPI document; `fsmarketing-status` probes all six services (public fetch, with service bindings for hooks and docs).
+8. **Removed** — Railway (`admin.`, `portal.` records), the Cloud Run origin proxy, the `fsmarketing-gateway` legacy gateway, and the duplicate `mcp.*` path routes + `mcp` custom domain on `fsmarketing-api`.
 
 ## Notes & Boundaries
 

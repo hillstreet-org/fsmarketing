@@ -4,17 +4,19 @@ Complete end-to-end AI business workspace built from the full [Accio Work](https
 
 ## Project Naming & Deployment Mapping
 
-| Platform / Domain | Target | Config File |
+| Platform / Domain | Target | Served by |
 | --- | --- | --- |
-| Website / Root | `https://fsmarketing.pro/` | `wrangler.worker.toml` (`cloudflare-worker.js` gateway → 302 to `app.fsmarketing.pro`) + `wrangler.jsonc` (`worker.js` origin proxy for all 12 custom domains) |
-| Web App (Cloudflare Pages) | `https://app.fsmarketing.pro/` (`fsmarketing-app`) | `.github/workflows/deploy.yml` (`wrangler pages deploy dist --project-name=fsmarketing-app`) |
-| REST API (v1, no `/api` prefix) | `https://api.fsmarketing.pro/v1/` (`/health`, `/ready`, `/version`, `/docs`, `/openapi.json`) | `cloudflare-worker.js` + `server.ts` |
-| MCP Streamable HTTP | `https://mcp.fsmarketing.pro/mcp` | `cloudflare-worker.js` + `server.ts` (`GET/POST/DELETE /mcp`) |
-| Webhook Gateway | `https://hooks.fsmarketing.pro/v1/inbound/{provider}` & `/v1/outbound` | `cloudflare-worker.js` + `server.ts` |
-| Docs / Status | `https://docs.fsmarketing.pro/` · `https://status.fsmarketing.pro/` | `cloudflare-worker.js` |
-| GitHub Repository | [`hillstreet-org/fsmarketing`](https://github.com/hillstreet-org/fsmarketing) | `.github/workflows/deploy.yml` |
+| Website / Root | `https://fsmarketing.pro/` | `fsmarketing-api` custom domain — SPA bundle from R2 `fsmarketing-os/site/` |
+| Canonical `www` | `https://www.fsmarketing.pro/` → 301 apex | `fsmarketing-web` (`wrangler.web.jsonc`, zone route) |
+| Web App | `https://app.fsmarketing.pro/` | `fsmarketing-api` custom domain — SPA + same-origin `/api/*` backend |
+| REST API (v1, no `/api` prefix) | `https://api.fsmarketing.pro/v1/` (`/health`, `/ready`, `/version`, `/docs`, `/openapi.json`, `/v1/auth`) | `wrangler.api.jsonc` → `fsmarketing-api` (`workers/api/entry.mjs` + `index.js` + `spa-api.mjs`) |
+| MCP Streamable HTTP | `https://mcp.fsmarketing.pro/mcp` | `wrangler.mcp-gateway.jsonc` → `fsmarketing-mcp-gateway` (zone route `mcp.fsmarketing.pro/*`) → `fsmarketing-mcp` |
+| Webhook Gateway | `https://hooks.fsmarketing.pro/v1/inbound/{provider}` & `/v1/outbound` | `wrangler.hooks.jsonc` → `fsmarketing-hooks` (KV idempotency + R2 archive) |
+| Docs | `https://docs.fsmarketing.pro/` | `wrangler.docs.jsonc` → `fsmarketing-docs` |
+| Status | `https://status.fsmarketing.pro/` (`/api/status`) | `wrangler.status.jsonc` → `fsmarketing-status` (service bindings to hooks + docs) |
+| GitHub Repository | [`hillstreet-org/fsmarketing`](https://github.com/hillstreet-org/fsmarketing) | `.github/workflows/deploy.yml` (`verify` → `dockerhub` → `cloudflare-edge`) |
 | Docker Hub Image | `hillstreet-org/fsmarketing:latest` | `Dockerfile` |
-| Google Cloud Run Service | `fsmarketing` (`metal-cascade-517904-u7`, `asia-southeast1`) | `Dockerfile` (`PORT=3000`, `/health`) |
+| Google Cloud Run | not used for serving — Railway and the legacy Cloud Run origin proxy were removed | `server.ts` is retained as the local/Node runtime reference |
 
 ## Reference Documentation
 
