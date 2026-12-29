@@ -19,6 +19,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
+import { ToolCallCard } from './ToolCallCard';
 import type {
   Agent,
   AgentGroup,
@@ -27,6 +28,7 @@ import type {
   PluginItem,
   SkillItem,
   TaskThread,
+  ToolCall,
 } from '../types';
 import { HOME_CATEGORY_PROMPTS } from '../data/seed';
 import { AgentAvatar } from './AgentAvatar';
@@ -62,6 +64,7 @@ interface ChatWorkspaceProps {
   streamingText: string;
   streamingAgentName: string;
   streamingReasoning: string[];
+  streamingToolCalls: ToolCall[];
   onFeedback: (threadId: string, messageId: string, value: 'up' | 'down') => void;
   onSaveToOutputs: (title: string, content: string, agentName?: string) => void;
   onForkThread: (threadId: string) => void;
@@ -100,6 +103,7 @@ export function ChatWorkspace({
   streamingText,
   streamingAgentName,
   streamingReasoning,
+  streamingToolCalls,
   onFeedback,
   onSaveToOutputs,
   onForkThread,
@@ -537,6 +541,16 @@ export function ChatWorkspace({
                               <span>{step}</span>
                             </div>
                           ))}
+                          {msg.toolCalls && msg.toolCalls.length > 0 && (
+                            <div className="pt-1.5 space-y-1.5">
+                              <div className="text-[10.5px] uppercase tracking-wider text-[#52525B]">
+                                Tool calls · {msg.toolCalls.length}
+                              </div>
+                              {msg.toolCalls.map((call, cIdx) => (
+                                <ToolCallCard key={cIdx} call={call} />
+                              ))}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -676,6 +690,16 @@ export function ChatWorkspace({
                   </span>
                   <span className="text-[#52525B]">· {streamingAgentName || selectedAgent.name}</span>
                 </div>
+                {streamingToolCalls.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10.5px] uppercase tracking-wider text-[#52525B]">
+                      Tool calls · {streamingToolCalls.length}
+                    </div>
+                    {streamingToolCalls.map((call, i) => (
+                      <ToolCallCard key={i} call={call} />
+                    ))}
+                  </div>
+                )}
                 {streamingReasoning.length > 0 && (
                   <div className="rounded-xl bg-[#141417] border border-[#242429] p-3 space-y-1">
                     {streamingReasoning.map((step, i) => (

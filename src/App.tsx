@@ -14,6 +14,7 @@ import type {
   PluginsSubTab,
   TaskOutput,
   TaskThread,
+  ToolCall,
   WorkspaceState,
 } from './types';
 import { Sidebar } from './components/Sidebar';
@@ -190,6 +191,7 @@ export default function App() {
   const [streamingText, setStreamingText] = useState('');
   const [streamingAgentName, setStreamingAgentName] = useState('');
   const [streamingReasoning, setStreamingReasoning] = useState<string[]>([]);
+  const [streamingToolCalls, setStreamingToolCalls] = useState<ToolCall[]>([]);
   const abortRef = useRef<AbortController | null>(null);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -367,8 +369,10 @@ export default function App() {
                 role: 'assistant',
                 agentId: payload.agentId,
                 agentName: payload.agentName,
-                content: payload.text,
+                content: payload.output || payload.text || '',
                 durationSec: payload.durationSec,
+                reasoningSteps: payload.reasoningSteps,
+                toolCalls: payload.toolCalls || [],
                 createdAt: new Date().toISOString(),
               });
             } else if (eventType === 'error') {
@@ -435,6 +439,7 @@ export default function App() {
 
           if (eventType === 'reasoning') {
             setStreamingReasoning(payload.steps || []);
+            setStreamingToolCalls(payload.toolCalls || []);
           } else if (eventType === 'delta') {
             setStreamingText(payload.text || '');
           } else if (eventType === 'done') {
@@ -448,6 +453,7 @@ export default function App() {
               sources: payload.sources || [],
               durationSec: payload.durationSec,
               reasoningSteps: payload.reasoningSteps,
+              toolCalls: payload.toolCalls || [],
               createdAt: new Date().toISOString(),
             });
           } else if (eventType === 'error') {
@@ -477,6 +483,7 @@ export default function App() {
       setIsStreaming(false);
       setStreamingText('');
       setStreamingReasoning([]);
+      setStreamingToolCalls([]);
       abortRef.current = null;
     }
   };
@@ -715,6 +722,7 @@ export default function App() {
             streamingText={streamingText}
             streamingAgentName={streamingAgentName}
             streamingReasoning={streamingReasoning}
+            streamingToolCalls={streamingToolCalls}
             onFeedback={(threadId, messageId, value) => {
               setState((prev) => ({
                 ...prev,

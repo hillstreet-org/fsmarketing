@@ -124,6 +124,14 @@ export interface ChatSource {
   title?: string;
 }
 
+export interface ToolCall {
+  name: string;
+  args: Record<string, unknown>;
+  ok: boolean;
+  durationMs: number;
+  result: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -133,6 +141,7 @@ export interface ChatMessage {
   createdAt: string;
   durationSec?: number;
   reasoningSteps?: string[];
+  toolCalls?: ToolCall[];
   followUps?: string[];
   sources?: ChatSource[];
   feedback?: 'up' | 'down' | null;

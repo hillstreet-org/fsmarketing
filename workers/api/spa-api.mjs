@@ -626,6 +626,23 @@ function parseTextToolCall(content) {
   return name ? { name, args } : null;
 }
 
+// Structured record for the reasoning panel: one entry per executed tool call.
+// `result` is the raw tool string (bounded); the UI parses JSON when possible.
+const TOOL_RESULT_LIMIT = 6000;
+function toolCallRecord(name, args, result, startedAt) {
+  const text = String(result ?? "");
+  const ok = !/^MCP tool .*(failed|error|unavailable|reported an error)/i.test(text) &&
+    !/^(Refused|Unknown MCP tool|The MCP tool backend)/i.test(text) &&
+    !/^Linear error/i.test(text);
+  return {
+    name: String(name || "tool"),
+    args: args && typeof args === "object" ? args : {},
+    ok,
+    durationMs: Math.max(0, Date.now() - Number(startedAt || Date.now())),
+    result: text.length > TOOL_RESULT_LIMIT ? `${text.slice(0, TOOL_RESULT_LIMIT)}\n...[truncated]` : text
+  };
+}
+
 async function runAgentLoop(env, { system, prompt, model, authorization }) {
   const orKey = openRouterKey(env);
   const nvKey = String(env.NVIDIA_API_KEY || "").trim();
@@ -645,6 +662,7 @@ async function runAgentLoop(env, { system, prompt, model, authorization }) {
   }
   if (!attempts.length) throw new Error("No model provider key configured");
   const steps = [];
+  const toolCalls = [];
   for (const attempt of attempts) {
     try {
       steps.push(`Trying ${attempt.label} ${attempt.model}`);
@@ -677,7 +695,9 @@ async function runAgentLoop(env, { system, prompt, model, authorization }) {
               args = {};
             }
             steps.push(`Tool: ${call.function.name}(${JSON.stringify(args).slice(0, 160)})`);
+            const startedAt = Date.now();
             const result = await runTool(env, call.function.name, args, authorization);
+            toolCalls.push(toolCallRecord(call.function.name, args, result, startedAt));
             steps.push(`Result: ${String(result).slice(0, 200)}`);
             messages.push({ role: "tool", tool_call_id: call.id, content: String(result) });
           }
@@ -687,15 +707,17 @@ async function runAgentLoop(env, { system, prompt, model, authorization }) {
         const parsed = parseTextToolCall(content);
         if (parsed) {
           steps.push(`Tool: ${parsed.name}(${JSON.stringify(parsed.args).slice(0, 160)})`);
+          const parsedStartedAt = Date.now();
           const result = await runTool(env, parsed.name, parsed.args, authorization);
+          toolCalls.push(toolCallRecord(parsed.name, parsed.args, result, parsedStartedAt));
           steps.push(`Result: ${String(result).slice(0, 200)}`);
           messages.push({ role: "assistant", content });
           messages.push({ role: "user", content: `Tool ${parsed.name} returned: ${String(result)}. Now answer the user's request directly without more tool markup.` });
           continue;
         }
-        return { text: content.replace(/<\/?tool_call>/g, "").replace(/<\/?function_call>/g, "").replace(/<\/?function_args>/g, "").replace(/<\/?function_calls>/g, "").replace(/<\/?invoke[^>]*>/g, "").replace(/<\/?parameter[^>]*>/g, "").trim(), model: data?.model || attempt.model, steps };
+        return { text: content.replace(/<\/?tool_call>/g, "").replace(/<\/?function_call>/g, "").replace(/<\/?function_args>/g, "").replace(/<\/?function_calls>/g, "").replace(/<\/?invoke[^>]*>/g, "").replace(/<\/?parameter[^>]*>/g, "").trim(), model: data?.model || attempt.model, steps, toolCalls };
       }
-      return { text: "I stopped after several tool steps without a final answer.", model: attempt.model, steps };
+      return { text: "I stopped after several tool steps without a final answer.", model: attempt.model, steps, toolCalls };
     } catch (error) {
       steps.push(`${attempt.label} ${attempt.model} failed: ${String(error?.message || error).slice(0, 140)}`);
     }
@@ -1058,11 +1080,13 @@ export async function handleSpaApi(request, env, ctx) {
       };
       let text;
       const agentSteps = [];
+      let toolCalls = [];
       if (openRouter || requested === "Auto" || openRouterKey(env)) {
         const result = await runAgentLoop(env, { ...input, model: route.defaultModel || "" });
         text = result.text;
         model = result.model;
         agentSteps.push(...result.steps);
+        toolCalls = result.toolCalls || [];
       } else {
         try {
           text = await generate(env, route, input);
@@ -1078,14 +1102,15 @@ export async function handleSpaApi(request, env, ctx) {
         return sse([
           ["agent_start", { agentId: agent.id || "agent", agentName: agent.name || "Accio Assistant", model, requestedModel: requested }],
           ["delta", { text }],
-          ["agent_done", { agentId: agent.id || "agent", output: text }],
-          ["done", { ok: true, model, requestedModel: requested }]
+          ["agent_done", { agentId: agent.id || "agent", output: text, toolCalls }],
+          ["done", { ok: true, model, requestedModel: requested, text, toolCalls }]
         ]);
       }
+      const reasoningSteps = [`Loaded ${agent.name || "Accio Assistant"} context and system playbook`, ...agentSteps, `Model: ${model}`];
       return sse([
-        ["reasoning", { steps: [`Loaded ${agent.name || "Accio Assistant"} context and system playbook`, ...agentSteps, `Model: ${model}`] }],
+        ["reasoning", { steps: reasoningSteps, toolCalls }],
         ["delta", { text }],
-        ["done", { ok: true, model, requestedModel: requested }]
+        ["done", { ok: true, model, requestedModel: requested, text, reasoningSteps, toolCalls }]
       ]);
     } catch (error) {
       await traceLangfuse(env, { name: traceName, input: message, output: "", model, requestedModel: requested, error: String(error?.message || error), startTime, endTime: new Date().toISOString() });
