@@ -20,7 +20,7 @@ export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
   },
   selectedAgentId: 'ugc-creator',
   linkedStore: 'none',
-  thinkingMode: 'Auto',
+  model: 'Auto',
   knowledgeEnabledForAll: true,
   pinnedMoreItems: ['trade-tools'],
   agents: [
@@ -627,7 +627,7 @@ export const INITIAL_WORKSPACE_STATE: WorkspaceState = {
       category: 'Commerce',
       status: 'not_connected',
       iconBg: '#EA580C',
-      iconText: '淘',
+      iconText: 'TB',
     },
     {
       id: 'tmall',

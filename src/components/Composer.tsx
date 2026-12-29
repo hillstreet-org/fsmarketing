@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { MODEL_OPTIONS, useModelAvailability, type ModelId } from '../lib/models';
 import {
   ArrowUp,
   BookOpen,
@@ -41,8 +42,8 @@ interface ComposerProps {
   onManagePlugins: () => void;
   onManageSkills: () => void;
   onOpenKnowledge: () => void;
-  thinkingMode: 'Auto' | 'Fast' | 'Deep';
-  onChangeThinkingMode: (mode: 'Auto' | 'Fast' | 'Deep') => void;
+  model: ModelId;
+  onChangeModel: (model: ModelId) => void;
   showFreeTag?: boolean;
   helperText?: string;
   minHeightClass?: string;
@@ -65,8 +66,8 @@ export function Composer({
   onManagePlugins,
   onManageSkills,
   onOpenKnowledge,
-  thinkingMode,
-  onChangeThinkingMode,
+  model,
+  onChangeModel,
   showFreeTag = false,
   helperText,
   minHeightClass = 'min-h-[104px]',
@@ -76,6 +77,7 @@ export function Composer({
   const [menuOpen, setMenuOpen] = useState(false);
   const [submenu, setSubmenu] = useState<'none' | 'skills' | 'plugins' | 'kb'>('none');
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const modelAvailability = useModelAvailability();
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [isListening, setIsListening] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -538,7 +540,7 @@ export function Composer({
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium text-[#D4D4D8] hover:bg-[#25252A] transition-colors whitespace-nowrap shrink-0"
               >
                 <Box className="w-3.5 h-3.5 text-[#A1A1AA]" />
-                <span>{thinkingMode}</span>
+                <span>{model}</span>
                 {showFreeTag && (
                   <span className="text-[11px] font-semibold text-[#34D399]">Free</span>
                 )}
@@ -546,29 +548,48 @@ export function Composer({
               </button>
 
               {modelMenuOpen && (
-                <div className="absolute bottom-full right-0 mb-2 w-48 rounded-xl bg-[#18181B] border border-[#2E2E34] shadow-2xl p-1.5 z-50">
-                  {(['Auto', 'Fast', 'Deep'] as const).map((mode) => (
+                <div className="absolute bottom-full right-0 mb-2 w-72 rounded-xl bg-[#18181B] border border-[#2E2E34] shadow-2xl p-1.5 z-50">
+                  {MODEL_OPTIONS.map((option) => (
                     <button
-                      key={mode}
+                      key={option.id}
                       type="button"
                       onClick={() => {
-                        onChangeThinkingMode(mode);
+                        onChangeModel(option.id);
                         setModelMenuOpen(false);
                       }}
                       className={`w-full flex flex-col items-start px-3 py-2 rounded-lg text-left transition-colors ${
-                        thinkingMode === mode
+                        model === option.id
                           ? 'bg-[#26262C] text-white'
                           : 'text-[#D4D4D8] hover:bg-[#222227]'
                       }`}
                     >
-                      <span className="text-[12.5px] font-medium">{mode}</span>
-                      <span className="text-[11px] text-[#71717A]">
-                        {mode === 'Auto'
-                          ? 'Balanced reasoning & tools'
-                          : mode === 'Fast'
-                          ? 'Low-latency quick drafts'
-                          : 'Thorough multi-step analysis'}
+                      <span className="w-full flex items-center gap-1.5 text-[12.5px] font-medium">
+                        <span>{option.label}</span>
+                        {option.badge && (
+                          <span className="text-[10px] font-normal px-1.5 py-0.5 rounded-full border border-[#3F3F46] text-[#A1A1AA]">
+                            {option.badge}
+                          </span>
+                        )}
+                        {option.note && (
+                          <span className="text-[10px] font-normal px-1.5 py-0.5 rounded-full border border-[#3F3F46] text-[#A1A1AA]">
+                            {option.note}
+                          </span>
+                        )}
+                        {modelAvailability && modelAvailability[option.id] === false && (
+                          <span className="text-[10px] font-normal px-1.5 py-0.5 rounded-full border border-[#3F3F46] text-[#A1A1AA]">
+                            Not connected
+                          </span>
+                        )}
+                        {option.multiplier && (
+                          <span className="ml-auto flex items-center gap-1 text-[11px] font-normal text-[#A1A1AA]">
+                            {option.strike && <span className="line-through text-[#71717A]">{option.strike}</span>}
+                            <span>{option.multiplier}</span>
+                          </span>
+                        )}
                       </span>
+                      {option.hint && (
+                        <span className="text-[11px] text-[#71717A]">{option.hint}</span>
+                      )}
                     </button>
                   ))}
                 </div>

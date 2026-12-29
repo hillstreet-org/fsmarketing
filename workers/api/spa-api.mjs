@@ -14,11 +14,52 @@
 //   POST /api/sourcing/compare  -> structured supplier comparison (Gemini)
 //   POST /api/design/generate   -> creative brief (Gemini)
 //   POST /api/description/generate -> product description (Gemini)
+//   GET  /api/models            -> selectable models + which providers are connected
 
 const WORKSPACE_KEY = "spa:workspace:v1";
 const NO_KEY_MESSAGE =
-  "GEMINI_API_KEY is not configured. Open Settings > Secrets to attach your API key.";
-const GEMINI_MODEL = "gemini-2.5-flash";
+  "No AI model provider is connected yet. Attach a provider API key (for example GEMINI_API_KEY) to the fsmarketing-api Worker to enable chat.";
+
+// Selectable models. The SPA sends `model` with one of the ids below.
+// Auto resolves to the first provider whose API key is configured on the Worker.
+const MODEL_ROUTES = {
+  Auto: { id: "Auto", provider: "Google", api: "gemini", keyEnv: "GEMINI_API_KEY", modelEnv: "GEMINI_MODEL", defaultModel: "gemini-2.5-flash" },
+  Standard: { id: "Standard", provider: "Google", api: "gemini", keyEnv: "GEMINI_API_KEY", modelEnv: "GEMINI_MODEL", defaultModel: "gemini-2.5-flash" },
+  Professional: { id: "Professional", provider: "OpenAI", api: "openai", keyEnv: "OPENAI_API_KEY", modelEnv: "OPENAI_MODEL", defaultModel: "gpt-4o", baseUrl: "https://api.openai.com/v1" },
+  Ultimate: { id: "Ultimate", provider: "Anthropic", api: "anthropic", keyEnv: "ANTHROPIC_API_KEY", modelEnv: "ANTHROPIC_MODEL", defaultModel: "claude-sonnet-4-5" },
+  "Qwen 4 Max": { id: "Qwen 4 Max", provider: "Alibaba", api: "openai", keyEnv: "DASHSCOPE_API_KEY", modelEnv: "QWEN_MAX_MODEL", defaultModel: "qwen-max", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" },
+  "Qwen 3.8 27B": { id: "Qwen 3.8 27B", provider: "Alibaba", api: "openai", keyEnv: "DASHSCOPE_API_KEY", modelEnv: "QWEN_SMALL_MODEL", defaultModel: "qwen3.8-27b", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" },
+  "Qwen 4 Max Pro": { id: "Qwen 4 Max Pro", provider: "Alibaba", api: "openai", keyEnv: "DASHSCOPE_API_KEY", modelEnv: "QWEN_MAX_PRO_MODEL", defaultModel: "qwen-max", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" }
+};
+const AUTO_ORDER = ["Standard", "Professional", "Ultimate", "Qwen 4 Max", "Qwen 3.8 27B", "Qwen 4 Max Pro"];
+
+function providerKey(env, route) {
+  return String(env[route.keyEnv] || "").trim();
+}
+
+function providerModel(env, route) {
+  return String(env[route.modelEnv] || "").trim() || route.defaultModel;
+}
+
+function pickRoute(env, requested) {
+  const wanted = typeof requested === "string" && MODEL_ROUTES[requested] ? requested : "Auto";
+  if (wanted !== "Auto") {
+    const route = MODEL_ROUTES[wanted];
+    return { requested: wanted, route, configured: Boolean(providerKey(env, route)) };
+  }
+  for (const id of AUTO_ORDER) {
+    if (providerKey(env, MODEL_ROUTES[id])) {
+      return { requested: "Auto", route: MODEL_ROUTES[id], configured: true };
+    }
+  }
+  return { requested: "Auto", route: MODEL_ROUTES.Standard, configured: false };
+}
+
+function notConnectedMessage(requested) {
+  const route = MODEL_ROUTES[requested];
+  if (!route || requested === "Auto") return NO_KEY_MESSAGE;
+  return `${requested} is not connected on this deployment yet. Add ${route.keyEnv} to the fsmarketing-api Worker, or pick Auto to use the configured provider.`;
+}
 
 function json(data, status = 200, extra = {}) {
   return new Response(JSON.stringify(data), {
@@ -47,12 +88,14 @@ function sse(events) {
   });
 }
 
-async function gemini(env, body) {
-  const key = (env.GEMINI_API_KEY || "").trim();
-  if (!key) return null;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-    key
-  )}`;
+async function callGemini(env, route, { system, prompt }) {
+  const key = providerKey(env, route);
+  const model = providerModel(env, route);
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(key)}`;
+  const body = { contents: [{ role: "user", parts: [{ text: prompt }] }] };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
   const response = await fetch(endpoint, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -65,6 +108,56 @@ async function gemini(env, body) {
   const payload = await response.json();
   const parts = payload?.candidates?.[0]?.content?.parts || [];
   return parts.map((p) => p.text || "").join("");
+}
+
+async function callOpenAiCompatible(env, route, { system, prompt }) {
+  const key = providerKey(env, route);
+  const model = providerModel(env, route);
+  const messages = [];
+  if (system) messages.push({ role: "system", content: system });
+  messages.push({ role: "user", content: prompt });
+  const response = await fetch(`${route.baseUrl}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model, messages })
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`${route.provider} upstream error ${response.status}: ${text.slice(0, 300)}`);
+  }
+  const payload = await response.json();
+  return payload?.choices?.[0]?.message?.content || "";
+}
+
+async function callAnthropic(env, route, { system, prompt }) {
+  const key = providerKey(env, route);
+  const model = providerModel(env, route);
+  const response = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-api-key": key,
+      "anthropic-version": "2023-06-01"
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 2048,
+      ...(system ? { system } : {}),
+      messages: [{ role: "user", content: prompt }]
+    })
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`Anthropic upstream error ${response.status}: ${text.slice(0, 300)}`);
+  }
+  const payload = await response.json();
+  return (payload?.content || []).map((part) => part.text || "").join("");
+}
+
+async function generate(env, route, input) {
+  if (route.api === "anthropic") return callAnthropic(env, route, input);
+  if (route.api === "openai") return callOpenAiCompatible(env, route, input);
+  return callGemini(env, route, input);
 }
 
 export async function handleSpaApi(request, env) {
@@ -125,6 +218,18 @@ export async function handleSpaApi(request, env) {
     });
   }
 
+  if (path === "/api/models" && method === "GET") {
+    const models = Object.keys(MODEL_ROUTES).map((id) => {
+      const route = MODEL_ROUTES[id];
+      const available =
+        id === "Auto"
+          ? AUTO_ORDER.some((other) => Boolean(providerKey(env, MODEL_ROUTES[other])))
+          : Boolean(providerKey(env, route));
+      return { id, provider: route.provider, available };
+    });
+    return json({ ok: true, default: "Auto", models });
+  }
+
   if (path === "/api/rea/blueprint" && method === "GET") {
     return json({
       tool: "rea-inspired-architecture-manifest",
@@ -155,26 +260,30 @@ export async function handleSpaApi(request, env) {
     } catch {
       body = {};
     }
-    if (!env.GEMINI_API_KEY || !String(env.GEMINI_API_KEY).trim()) {
-      return sse([["error", { message: NO_KEY_MESSAGE }]]);
-    }
+    const { requested, route, configured } = pickRoute(env, body.model);
+    if (!configured) return sse([["error", { message: notConnectedMessage(requested) }]]);
     const message = String(body.message || "").trim();
     const agent = body.agent || {};
     if (!message) return sse([["error", { message: "Please enter a message or attach a file." }]]);
+    const model = providerModel(env, route);
     try {
-      const text = await gemini(env, {
-        systemInstruction: { parts: [{ text: agent.systemPrompt || `You are ${agent.name || "Accio Assistant"}, an AI sourcing and marketing copilot.` }] },
-        contents: [{ role: "user", parts: [{ text: message }] }]
+      const text = await generate(env, route, {
+        system: agent.systemPrompt || `You are ${agent.name || "Accio Assistant"}, an AI sourcing and marketing copilot.`,
+        prompt: message
       });
       if (path === "/api/group/stream") {
         return sse([
-          ["agent_start", { agentId: agent.id || "agent", agentName: agent.name || "Accio Assistant" }],
+          ["agent_start", { agentId: agent.id || "agent", agentName: agent.name || "Accio Assistant", model, requestedModel: requested }],
           ["delta", { text }],
           ["agent_done", { agentId: agent.id || "agent", output: text }],
-          ["done", { ok: true }]
+          ["done", { ok: true, model, requestedModel: requested }]
         ]);
       }
-      return sse([["reasoning", { steps: [`Loaded ${agent.name || "Accio Assistant"} context and system playbook`] }], ["delta", { text }], ["done", { ok: true }]]);
+      return sse([
+        ["reasoning", { steps: [`Loaded ${agent.name || "Accio Assistant"} context and system playbook`, `Model: ${model}`] }],
+        ["delta", { text }],
+        ["done", { ok: true, model, requestedModel: requested }]
+      ]);
     } catch (error) {
       return sse([["error", { message: String(error?.message || error) }]]);
     }
@@ -185,19 +294,24 @@ export async function handleSpaApi(request, env) {
     ["/api/sourcing/compare", "/api/design/generate", "/api/description/generate"].includes(path) &&
     method === "POST"
   ) {
-    if (!env.GEMINI_API_KEY || !String(env.GEMINI_API_KEY).trim()) {
-      return json({ error: NO_KEY_MESSAGE }, 503);
-    }
     let body = {};
     try {
       body = await request.json();
     } catch {
       body = {};
     }
+    const { requested, route, configured } = pickRoute(env, body.model);
+    if (!configured) return json({ error: notConnectedMessage(requested) }, 503);
     const prompt = `Task: ${path}\nRequest payload:\n${JSON.stringify(body).slice(0, 6000)}\n\nRespond with the requested structured result for the FSMarketing Accio Work clone.`;
     try {
-      const text = await gemini(env, { contents: [{ role: "user", parts: [{ text: prompt }] }] });
-      return json({ ok: true, text, model: GEMINI_MODEL, generatedAt: new Date().toISOString() });
+      const text = await generate(env, route, { prompt });
+      return json({
+        ok: true,
+        text,
+        model: providerModel(env, route),
+        requestedModel: requested,
+        generatedAt: new Date().toISOString()
+      });
     } catch (error) {
       return json({ error: String(error?.message || error) }, 502);
     }

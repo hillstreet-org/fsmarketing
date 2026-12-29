@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MODEL_OPTIONS, type ModelId } from '../lib/models';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -45,8 +46,8 @@ interface ChatWorkspaceProps {
   knowledgeBase: KnowledgeDoc[];
   linkedStore: string;
   onChangeLinkedStore: (storeId: string) => void;
-  thinkingMode: 'Auto' | 'Fast' | 'Deep';
-  onChangeThinkingMode: (mode: 'Auto' | 'Fast' | 'Deep') => void;
+  model: ModelId;
+  onChangeModel: (model: ModelId) => void;
   onTogglePlugin: (id: string) => void;
   onToggleSkill: (id: string) => void;
   onManagePlugins: () => void;
@@ -83,8 +84,8 @@ export function ChatWorkspace({
   knowledgeBase,
   linkedStore,
   onChangeLinkedStore,
-  thinkingMode,
-  onChangeThinkingMode,
+  model,
+  onChangeModel,
   onTogglePlugin,
   onToggleSkill,
   onManagePlugins,
@@ -271,8 +272,8 @@ export function ChatWorkspace({
               onManagePlugins={onManagePlugins}
               onManageSkills={onManageSkills}
               onOpenKnowledge={onOpenKnowledge}
-              thinkingMode={thinkingMode}
-              onChangeThinkingMode={onChangeThinkingMode}
+              model={model}
+              onChangeModel={onChangeModel}
               helperText="Use the video editing plugin in Design Expert, or switch agents above."
               footerRight={
                 <div className="relative">
@@ -706,8 +707,8 @@ export function ChatWorkspace({
               onManagePlugins={onManagePlugins}
               onManageSkills={onManageSkills}
               onOpenKnowledge={onOpenKnowledge}
-              thinkingMode={thinkingMode}
-              onChangeThinkingMode={onChangeThinkingMode}
+              model={model}
+              onChangeModel={onChangeModel}
               minHeightClass="min-h-[60px]"
               helperText={
                 activeGroup

@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import type { Agent, AgentGroup, NavSection, TaskThread } from '../types';
 import { AgentAvatar } from './AgentAvatar';
+import { setLocale, t, useLocale } from '../lib/i18n';
 
 interface SidebarProps {
   activeSection: NavSection;
@@ -99,6 +100,7 @@ export function Sidebar({
   onToggleTheme,
   profile,
 }: SidebarProps) {
+  const locale = useLocale();
   const [sidebarMode, setSidebarMode] = useState<'agent' | 'group'>('agent');
   const [moreOpen, setMoreOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -441,7 +443,7 @@ export function Sidebar({
               className="w-full flex items-center gap-2 px-2 py-2 rounded-lg text-[13px] text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F4] dark:hover:bg-[#1E1E22] transition-colors"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span>开始你的第一个任务</span>
+              <span>{t('Start your first task', '开始你的第一个任务')}</span>
             </button>
           </div>
         )}
@@ -547,6 +549,21 @@ export function Sidebar({
       <div className="px-3 pb-3 pt-2 space-y-2.5">
         <button
           type="button"
+          onClick={() => setLocale(locale === 'en' ? 'zh' : 'en')}
+          className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-[12px] text-[#71717A] hover:bg-[#1E1E22] hover:text-[#D4D4D8] transition-colors"
+          title={t('Switch interface language', '切换界面语言')}
+        >
+          <span className="flex items-center gap-1.5">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" className="w-3.5 h-3.5 shrink-0" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z" />
+            </svg>
+            <span>{t('Interface language', '界面语言')}</span>
+          </span>
+          <span className="font-medium text-[#A1A1AA]">{locale === 'en' ? 'English' : '中文'}</span>
+        </button>
+        <button
+          type="button"
           onClick={onOpenDesktopModal}
           className="w-full rounded-xl bg-[#181B1A] border border-[#24322B] hover:border-[#314A3E] px-3 py-2.5 flex items-center justify-between gap-2 text-left transition-colors"
         >
@@ -565,14 +582,14 @@ export function Sidebar({
         {/* Account footer with popover menu */}
         {!signedIn && (
           <div className="px-3 pb-3">
-            <p className="mb-2 text-[12px] text-[#71717A] dark:text-[#8E8E98]">登录即可获得每日免费额度</p>
+            <p className="mb-2 text-[12px] text-[#71717A] dark:text-[#8E8E98]">{t('Sign in to get your daily free credits', '登录即可获得每日免费额度')}</p>
             <button
               type="button"
               onClick={onOpenLogin}
               disabled={!authReady}
               className="w-full h-10 rounded-full bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[13.5px] font-medium hover:opacity-90 disabled:opacity-60 transition-opacity"
             >
-              登录 / 注册
+              {t('Sign in / Sign up', '登录 / 注册')}
             </button>
           </div>
         )}

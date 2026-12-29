@@ -1,3 +1,4 @@
+import { t, useLocale } from '../lib/i18n';
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { useSignIn, useSignUp } from '@clerk/react';
@@ -34,15 +35,18 @@ const SNS = [
 
 const TERMS = [
   {
-    label: '使用条款',
+    label: 'Terms of Service',
+    zhLabel: '使用条款',
     href: 'https://cdn.contract.alibaba.com/terms/common_platform_service/20260406201217181/20260406201217181.html',
   },
   {
-    label: '隐私政策',
+    label: 'Privacy Policy',
+    zhLabel: '隐私政策',
     href: 'https://cdn.contract.alibaba.com/terms/privacy_policy_full/20260710154044207/20260710154044207.html',
   },
   {
-    label: '用户授权协议',
+    label: 'User Authorization Agreement',
+    zhLabel: '用户授权协议',
     href: 'https://cdn.contract.alibaba.com/terms/common_platform_service/20260407182342392/20260407182342392.html',
   },
 ];
@@ -64,10 +68,11 @@ export function LoginModal({
   onClose: () => void;
   onSignedIn: (name: string, email?: string, methodLabel?: string) => void;
 }) {
+  useLocale();
   const { signIn } = useSignIn();
   const { signUp } = useSignUp();
 
-  const [method, setMethod] = useState<LoginMethod>('phone');
+  const [method, setMethod] = useState<LoginMethod>('email');
   const [slide, setSlide] = useState(0);
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
@@ -111,7 +116,7 @@ export function LoginModal({
 
   const requireTerms = () => {
     if (!agreed) {
-      setNotice('请先阅读并同意使用条款、隐私政策与用户授权协议');
+      setNotice(t('Please read and accept the Terms of Service, Privacy Policy and User Authorization Agreement', '请先阅读并同意使用条款、隐私政策与用户授权协议'));
       return false;
     }
     return true;
@@ -119,16 +124,16 @@ export function LoginModal({
 
   const sendCode = async () => {
     if (method !== 'email') {
-      setNotice('当前 Clerk 实例未开启该登录方式，请使用邮箱登录');
+      setNotice(t('This sign-in method is not enabled for this Clerk instance. Please sign in with email.', '当前 Clerk 实例未开启该登录方式，请使用邮箱登录'));
       return;
     }
     if (!email.trim().includes('@')) {
-      setNotice('请输入正确的邮箱');
+      setNotice(t('Enter a valid email address', '请输入正确的邮箱'));
       return;
     }
     if (!requireTerms()) return;
     if (!CLERK_ENABLED || !signIn || !signUp) {
-      setNotice('登录服务正在加载，请稍候再试');
+      setNotice(t('Sign-in service is still loading, please try again shortly', '登录服务正在加载，请稍候再试'));
       return;
     }
     setBusy(true);
@@ -139,12 +144,12 @@ export function LoginModal({
         if (attempt.error.code === 'form_identifier_not_found') {
           const created = await signUp.create({ emailAddress: email.trim() });
           if (created.error) {
-            setNotice(errorText(created.error, '无法创建账号，请稍后重试'));
+            setNotice(errorText(created.error, t('Could not create the account, please try again', '无法创建账号，请稍后重试')));
             return;
           }
           const sent = await signUp.verifications.sendEmailCode();
           if (sent.error) {
-            setNotice(errorText(sent.error, '发送验证码失败，请稍后重试'));
+            setNotice(errorText(sent.error, t('Could not send the verification code, please try again', '发送验证码失败，请稍后重试')));
             return;
           }
           setPendingFlow('signUp');
@@ -152,19 +157,19 @@ export function LoginModal({
           setCountdown(60);
           return;
         }
-        setNotice(errorText(attempt.error, '发送验证码失败，请稍后重试'));
+        setNotice(errorText(attempt.error, t('Could not send the verification code, please try again', '发送验证码失败，请稍后重试')));
         return;
       }
       const sent = await signIn.emailCode.sendCode();
       if (sent.error) {
-        setNotice(errorText(sent.error, '发送验证码失败，请稍后重试'));
+        setNotice(errorText(sent.error, t('Could not send the verification code, please try again', '发送验证码失败，请稍后重试')));
         return;
       }
       setPendingFlow('signIn');
       setCodeSent(true);
       setCountdown(60);
     } catch (error) {
-      setNotice(errorText(error as ClerkErrorLike, '发送验证码失败，请稍后重试'));
+      setNotice(errorText(error as ClerkErrorLike, t('Could not send the verification code, please try again', '发送验证码失败，请稍后重试')));
     } finally {
       setBusy(false);
     }
@@ -173,16 +178,16 @@ export function LoginModal({
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (method !== 'email') {
-      setNotice('当前 Clerk 实例未开启该登录方式，请使用邮箱登录');
+      setNotice(t('This sign-in method is not enabled for this Clerk instance. Please sign in with email.', '当前 Clerk 实例未开启该登录方式，请使用邮箱登录'));
       return;
     }
     if (!requireTerms()) return;
     if (!codeSent) {
-      setNotice('请先点击“获取验证码”');
+      setNotice(t('Tap “Get code” first', '请先点击“获取验证码”'));
       return;
     }
     if (!/^\d{4,8}$/.test(code.trim())) {
-      setNotice('请输入验证码');
+      setNotice(t('Enter the verification code', '请输入验证码'));
       return;
     }
     if (!signIn || !signUp) return;
@@ -192,30 +197,30 @@ export function LoginModal({
       if (pendingFlow === 'signUp') {
         const verified = await signUp.verifications.verifyEmailCode({ code: code.trim() });
         if (verified.error) {
-          setNotice(errorText(verified.error, '验证码校验失败'));
+          setNotice(errorText(verified.error, t('Verification failed', '验证码校验失败')));
           return;
         }
         const finalized = await signUp.finalize();
         if (finalized.error) {
-          setNotice(errorText(finalized.error, '登录未完成，请稍后重试'));
+          setNotice(errorText(finalized.error, t('Sign-in did not finish, please try again', '登录未完成，请稍后重试')));
           return;
         }
-        onSignedIn(email.trim().split('@')[0], email.trim(), '邮箱');
+        onSignedIn(email.trim().split('@')[0], email.trim(), t('Email', '邮箱'));
         return;
       }
       const verified = await signIn.emailCode.verifyCode({ code: code.trim() });
       if (verified.error) {
-        setNotice(errorText(verified.error, '验证码校验失败'));
+        setNotice(errorText(verified.error, t('Verification failed', '验证码校验失败')));
         return;
       }
       const finalized = await signIn.finalize();
       if (finalized.error) {
-        setNotice(errorText(finalized.error, '登录未完成，请稍后重试'));
+        setNotice(errorText(finalized.error, t('Sign-in did not finish, please try again', '登录未完成，请稍后重试')));
         return;
       }
-      onSignedIn(email.trim().split('@')[0], email.trim(), '邮箱');
+      onSignedIn(email.trim().split('@')[0], email.trim(), t('Email', '邮箱'));
     } catch (error) {
-      setNotice(errorText(error as ClerkErrorLike, '验证码校验失败'));
+      setNotice(errorText(error as ClerkErrorLike, t('Verification failed', '验证码校验失败')));
     } finally {
       setBusy(false);
     }
@@ -224,7 +229,7 @@ export function LoginModal({
   const startSso = async (provider: (typeof SNS)[number]) => {
     if (!requireTerms()) return;
     if (!provider.strategy) {
-      setNotice(`Clerk 实例未配置 ${provider.label} 登录，请使用邮箱或 Google`);
+      setNotice(t(`Clerk instance is not configured for ${provider.label} sign-in. Use email or Google.`, `Clerk 实例未配置 ${provider.label} 登录，请使用邮箱或 Google`));
       return;
     }
     if (!signIn) return;
@@ -235,9 +240,9 @@ export function LoginModal({
         redirectUrl: callback,
         redirectCallbackUrl: callback,
       });
-      if (result?.error) setNotice(errorText(result.error, '跳转登录失败'));
+      if (result?.error) setNotice(errorText(result.error, t('Could not start the redirect sign-in', '跳转登录失败')));
     } catch (error) {
-      setNotice(errorText(error as ClerkErrorLike, '跳转登录失败'));
+      setNotice(errorText(error as ClerkErrorLike, t('Could not start the redirect sign-in', '跳转登录失败')));
     }
   };
 
@@ -247,7 +252,7 @@ export function LoginModal({
         <button
           type="button"
           onClick={onClose}
-          aria-label="关闭登录"
+          aria-label={t('Close sign-in', '关闭登录')}
           className="absolute right-4 top-4 z-10 w-8 h-8 rounded-full bg-[#F4F4F4] dark:bg-[#24242A] text-[#52525B] dark:text-[#A1A1AA] flex items-center justify-center hover:bg-[#E5E7EB] dark:hover:bg-[#32323A]"
         >
           <X className="w-4 h-4" />
@@ -270,7 +275,7 @@ export function LoginModal({
               <button
                 key={src}
                 type="button"
-                aria-label={`切换到第 ${index + 1} 张`}
+                aria-label={t(`Switch to banner ${index + 1}`, `切换到第 ${index + 1} 张`)}
                 onClick={() => setSlide(index)}
                 className={`h-1.5 rounded-full transition-all ${
                   index === slide ? 'w-5 bg-white' : 'w-1.5 bg-white/60'
@@ -283,18 +288,18 @@ export function LoginModal({
         {/* Right form panel */}
         <div className="px-7 py-8 sm:px-10 sm:py-10 flex flex-col justify-center overflow-y-auto">
           <h1 className="text-[22px] font-semibold leading-snug text-[#111827] dark:text-white">
-            登录或注册后开启AI电商经营
+            {t('Sign in or sign up to start AI commerce operations', '登录或注册后开启AI电商经营')}
           </h1>
           <p className="mt-1.5 text-[13px] text-[#71717A] dark:text-[#8E8E98]">
-            登录即可立即开始，赠送免费欢迎额度
+            {t('Sign in to start right away — free welcome credits included', '登录即可立即开始，赠送免费欢迎额度')}
           </p>
 
           <div className="mt-6 flex items-center gap-5 border-b border-[#EEEEEE] dark:border-[#2A2A31]">
             {(
               [
-                { id: 'phone', label: '手机号登录' },
-                { id: 'email', label: '邮箱登录' },
-                { id: 'wechat', label: '微信登录' },
+                { id: 'phone', label: t('Phone', '手机号登录') },
+                { id: 'email', label: t('Email', '邮箱登录') },
+                { id: 'wechat', label: t('WeChat', '微信登录') },
               ] as Array<{ id: LoginMethod; label: string }>
             ).map((tab) => (
               <button
@@ -325,7 +330,7 @@ export function LoginModal({
                     inputMode="tel"
                     autoComplete="tel"
                     maxLength={11}
-                    placeholder="请输入手机号"
+                    placeholder={t('Enter phone number', '请输入手机号')}
                     className="flex-1 h-full px-3 bg-transparent text-[13.5px] text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
                   />
                 </div>
@@ -335,7 +340,7 @@ export function LoginModal({
                     onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     inputMode="numeric"
                     maxLength={6}
-                    placeholder="输入验证码"
+                    placeholder={t('Enter verification code', '输入验证码')}
                     className="flex-1 h-full px-3.5 bg-transparent text-[13.5px] text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
                   />
                   <button
@@ -344,11 +349,11 @@ export function LoginModal({
                     disabled={busy}
                     className="px-3.5 text-[13px] text-[#1EAD6F] dark:text-[#34D399] disabled:text-[#9CA3AF] whitespace-nowrap"
                   >
-                    获取验证码
+                    {t('Get code', '获取验证码')}
                   </button>
                 </div>
                 <p className="text-[12px] text-[#9CA3AF]">
-                  当前 Clerk 实例仅开启邮箱验证码与 Google 登录，手机号登录请改用邮箱。
+                  {t('This Clerk instance currently supports email codes and Google only. Use email to sign in.', '当前 Clerk 实例仅开启邮箱验证码与 Google 登录，手机号登录请改用邮箱。')}
                 </p>
               </>
             )}
@@ -361,7 +366,7 @@ export function LoginModal({
                     onChange={(e) => setEmail(e.target.value)}
                     type="email"
                     autoComplete="email"
-                    placeholder="请输入邮箱"
+                    placeholder={t('Enter email address', '请输入邮箱')}
                     className="flex-1 h-full px-3.5 bg-transparent text-[13.5px] text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
                   />
                 </div>
@@ -372,7 +377,7 @@ export function LoginModal({
                       onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
                       inputMode="numeric"
                       maxLength={8}
-                      placeholder="输入验证码"
+                      placeholder={t('Enter verification code', '输入验证码')}
                       className="flex-1 h-full px-3.5 bg-transparent text-[13.5px] text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
                     />
                     <button
@@ -381,7 +386,7 @@ export function LoginModal({
                       disabled={countdown > 0 || busy}
                       className="px-3.5 text-[13px] text-[#1EAD6F] dark:text-[#34D399] disabled:text-[#9CA3AF] whitespace-nowrap"
                     >
-                      {countdown > 0 ? `${countdown}s 后重新获取` : '重新获取'}
+                      {countdown > 0 ? t(`${countdown}s until resend`, `${countdown}s 后重新获取`) : t('Resend', '重新获取')}
                     </button>
                   </div>
                 )}
@@ -391,9 +396,9 @@ export function LoginModal({
             {method === 'wechat' && (
               <div className="rounded-xl border border-[#E5E7EB] dark:border-[#2F2F36] bg-[#FAFAFA] dark:bg-[#1B1B21] p-6 text-center">
                 <div className="mx-auto w-32 h-32 rounded-lg border border-dashed border-[#D4D4D8] dark:border-[#3A3A44] flex items-center justify-center text-[12px] text-[#9CA3AF]">
-                  微信扫码登录
+                  {t('Scan to sign in with WeChat', '微信扫码登录')}
                 </div>
-                <p className="mt-3 text-[12px] text-[#9CA3AF]">当前 Clerk 实例未配置微信登录，请使用邮箱或 Google。</p>
+                <p className="mt-3 text-[12px] text-[#9CA3AF]">{t('This Clerk instance is not configured for WeChat sign-in. Use email or Google.', '当前 Clerk 实例未配置微信登录，请使用邮箱或 Google。')}</p>
               </div>
             )}
 
@@ -402,7 +407,7 @@ export function LoginModal({
               disabled={busy}
               className="w-full h-11 rounded-xl bg-[#1EAD6F] hover:bg-[#199A62] disabled:opacity-60 text-white text-[14px] font-medium tracking-[0.2em]"
             >
-              {busy ? '处理中…' : '登录'}
+              {busy ? t('Working…', '处理中…') : t('Sign in', '登录')}
             </button>
 
             {method === 'email' && !codeSent && (
@@ -412,14 +417,14 @@ export function LoginModal({
                 disabled={busy}
                 className="w-full h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2F2F36] text-[13px] text-[#27272A] dark:text-[#D4D4D8] hover:border-[#1EAD6F]/60"
               >
-                获取邮箱验证码
+                {t('Get email code', '获取邮箱验证码')}
               </button>
             )}
           </form>
 
           <div className="mt-5 flex items-center gap-3">
             <span className="flex-1 h-px bg-[#EEEEEE] dark:bg-[#2A2A31]" />
-            <span className="text-[12px] text-[#9CA3AF]">或使用</span>
+            <span className="text-[12px] text-[#9CA3AF]">{t('or use', '或使用')}</span>
             <span className="flex-1 h-px bg-[#EEEEEE] dark:bg-[#2A2A31]" />
           </div>
 
@@ -445,18 +450,20 @@ export function LoginModal({
               className="mt-[5px] w-3.5 h-3.5 accent-[#1EAD6F]"
             />
             <span>
-              同意Accio的
+              {t('I agree to Accio’s', '同意Accio的')}
               {TERMS.map((term, index) => (
-                <span key={term.label}>
+                <span key={term.href}>
                   <a
                     href={term.href}
                     target="_blank"
                     rel="noreferrer"
                     className="text-[#1EAD6F] dark:text-[#34D399] hover:underline"
                   >
-                    {term.label}
+                    {t(term.label, term.zhLabel)}
                   </a>
-                  {index < TERMS.length - 1 ? '、' : '，及接收更多关于Accio产品和服务的信息。'}
+                  {index < TERMS.length - 1
+                    ? t(', ', '、')
+                    : t(', and to receive more information about Accio products and services.', '，及接收更多关于Accio产品和服务的信息。')}
                 </span>
               ))}
             </span>
@@ -469,7 +476,7 @@ export function LoginModal({
           )}
 
           <div className="mt-8 pt-5 border-t border-[#EEEEEE] dark:border-[#2A2A31] text-center text-[12px] text-[#9CA3AF]">
-            与Alibaba.com 合作 · 登录服务由 Clerk 提供
+            {t('In partnership with Alibaba.com · sign-in powered by Clerk', '与Alibaba.com 合作 · 登录服务由 Clerk 提供')}
           </div>
         </div>
       </div>

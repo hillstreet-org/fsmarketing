@@ -1,42 +1,44 @@
-import { useState } from 'react';
-import { ArrowUp, ArrowUpRight, ChevronDown, Plus, Puzzle } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { t, useLocale } from '../lib/i18n';
+import { MODEL_OPTIONS, useModelAvailability, type ModelId } from '../lib/models';
+import { ArrowUp, ArrowUpRight, Box, ChevronDown, Plus, Puzzle } from 'lucide-react';
 
-const CATEGORY_CHIPS = [
-  '找货源',
-  '图片处理',
-  '文档处理',
-  '数据分析',
-  '商品素材',
-  '趋势发现',
-  '营销视觉',
-  '幻灯片',
-  '比较决策',
-  '询盘 & 谈判',
-  '日常事务',
-  '产品设计',
-  '商品参数图',
-  '商品视频',
-  '物流服务',
-  '品牌设计',
-  '企业官网',
-  '产品展示',
-  '店铺装修',
-  '落地页',
-  '仪表盘',
-  '产品测试',
-  '博客',
-  '链接聚合页',
-  '作品集',
-  '媒体资料包',
-  '财务',
-  'HR 工作流',
+const CATEGORY_CHIPS: { en: string; zh: string }[] = [
+  { en: 'Source products', zh: '找货源' },
+  { en: 'Image editing', zh: '图片处理' },
+  { en: 'Document editing', zh: '文档处理' },
+  { en: 'Data analysis', zh: '数据分析' },
+  { en: 'Product visuals', zh: '商品素材' },
+  { en: 'Trend discovery', zh: '趋势发现' },
+  { en: 'Marketing visuals', zh: '营销视觉' },
+  { en: 'Slides', zh: '幻灯片' },
+  { en: 'Compare & decide', zh: '比较决策' },
+  { en: 'Inquiry & negotiation', zh: '询盘 & 谈判' },
+  { en: 'Everyday admin', zh: '日常事务' },
+  { en: 'Product design', zh: '产品设计' },
+  { en: 'Product spec images', zh: '商品参数图' },
+  { en: 'Product video', zh: '商品视频' },
+  { en: 'Logistics', zh: '物流服务' },
+  { en: 'Brand design', zh: '品牌设计' },
+  { en: 'Company website', zh: '企业官网' },
+  { en: 'Product showcase', zh: '产品展示' },
+  { en: 'Store decoration', zh: '店铺装修' },
+  { en: 'Landing page', zh: '落地页' },
+  { en: 'Dashboard', zh: '仪表盘' },
+  { en: 'Product testing', zh: '产品测试' },
+  { en: 'Blog', zh: '博客' },
+  { en: 'Link in bio', zh: '链接聚合页' },
+  { en: 'Portfolio', zh: '作品集' },
+  { en: 'Media kit', zh: '媒体资料包' },
+  { en: 'Finance', zh: '财务' },
+  { en: 'HR workflows', zh: 'HR 工作流' },
 ];
 
-const SOURCING_PROMPTS = [
-  '想按预算采购？按订购数量和目标价，跨平台找货',
-  '想能做定制的供应商？按定制和认证要求匹配商家',
-  '想小批量拿现货？快速找到低起订量商品',
-  '上传图片，快速找同款',
+const SOURCING_PROMPTS: { en: string; zh: string }[] = [
+  { en: 'Buying on a budget? Search across platforms by order quantity and target price', zh: '想按预算采购？按订购数量和目标价，跨平台找货' },
+  { en: 'Need a supplier who can customize? Match suppliers by customization and certification', zh: '想能做定制的供应商？按定制和认证要求匹配商家' },
+  { en: 'Need small-batch stock? Quickly find low-MOQ products', zh: '想小批量拿现货？快速找到低起订量商品' },
+  { en: 'Upload an image to find the same product fast', zh: '上传图片，快速找同款' },
 ];
 
 function AccioMark() {
@@ -51,9 +53,31 @@ function AccioMark() {
   );
 }
 
-export function SignedOutLanding({ onRequireLogin }: { onRequireLogin: () => void }) {
-  const [activeChip, setActiveChip] = useState('找货源');
+export function SignedOutLanding({
+  onRequireLogin,
+  model,
+  onChangeModel,
+}: {
+  onRequireLogin: () => void;
+  model: ModelId;
+  onChangeModel: (model: ModelId) => void;
+}) {
+  useLocale();
+  const [activeChip, setActiveChip] = useState('Source products');
   const [draft, setDraft] = useState('');
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const modelRef = useRef<HTMLDivElement>(null);
+  const modelAvailability = useModelAvailability();
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (modelRef.current && !modelRef.current.contains(e.target as Node)) {
+        setModelMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
 
   return (
     <div className="flex-1 h-full overflow-y-auto bg-white dark:bg-[#0E0E0F]">
@@ -70,12 +94,12 @@ export function SignedOutLanding({ onRequireLogin }: { onRequireLogin: () => voi
                     <AccioMark />
                   </div>
                   <p className="mt-1.5 text-center text-[12px] text-[#27272A] dark:text-[#D4D4D8]">
-                    Accio 助手
+                    {t('Accio Assistant', 'Accio 助手')}
                   </p>
                 </div>
                 <button
                   type="button"
-                  aria-label="切换专家"
+                  aria-label={t('Switch expert', '切换专家')}
                   onClick={onRequireLogin}
                   className="absolute left-[104px] top-[74px] w-7 h-7 rounded-full border border-[#E5E7EB] dark:border-[#2F2F36] bg-white dark:bg-[#1B1B21] shadow-md flex items-center justify-center text-[#71717A] dark:text-[#A1A1AA] hover:text-[#111827] dark:hover:text-white"
                 >
@@ -86,7 +110,7 @@ export function SignedOutLanding({ onRequireLogin }: { onRequireLogin: () => voi
                 </button>
               </div>
               <h1 className="text-[24px] sm:text-[26px] font-semibold tracking-tight text-[#111827] dark:text-white">
-                老板，今天从哪里开始做起？
+                {t('Boss, what are we starting on today?', '老板，今天从哪里开始做起？')}
               </h1>
             </div>
 
@@ -97,7 +121,7 @@ export function SignedOutLanding({ onRequireLogin }: { onRequireLogin: () => voi
                 onChange={(e) => setDraft(e.target.value)}
                 onFocus={onRequireLogin}
                 rows={2}
-                placeholder="Accio Work 可以如何帮助我的生意？"
+                placeholder={t('How can Accio Work help my business?', 'Accio Work 可以如何帮助我的生意？')}
                 className="w-full resize-none bg-transparent px-1.5 pt-1.5 text-[14px] leading-6 text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
               />
               <div className="mt-1 flex items-center justify-between gap-3">
@@ -108,20 +132,81 @@ export function SignedOutLanding({ onRequireLogin }: { onRequireLogin: () => voi
                 >
                   <Plus className="w-4 h-4" />
                   <Puzzle className="w-4 h-4" />
-                  插件
+                  {t('Plugins', '插件')}
                 </button>
                 <div className="flex items-center gap-2">
+                  <div className="relative" ref={modelRef}>
+                    <button
+                      type="button"
+                      onClick={() => setModelMenuOpen((prev) => !prev)}
+                      aria-haspopup="listbox"
+                      aria-expanded={modelMenuOpen}
+                      className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-full text-[13px] text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F5] dark:hover:bg-[#22222A]"
+                    >
+                      <Box className="w-3.5 h-3.5" />
+                      <span>{model}</span>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                    {modelMenuOpen && (
+                      <div
+                        role="listbox"
+                        aria-label={t('AI model', 'AI 模型')}
+                        className="absolute bottom-full right-0 mb-2 w-72 rounded-xl bg-white dark:bg-[#18181B] border border-[#E5E7EB] dark:border-[#2E2E34] shadow-2xl p-1.5 z-50"
+                      >
+                        <p className="px-3 pt-1.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-[#9CA3AF]">
+                          {t('AI model', 'AI 模型')}
+                        </p>
+                        {MODEL_OPTIONS.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            role="option"
+                            aria-selected={model === option.id}
+                            onClick={() => {
+                              onChangeModel(option.id);
+                              setModelMenuOpen(false);
+                            }}
+                            className={`w-full flex flex-col items-start px-3 py-2 rounded-lg text-left transition-colors ${
+                              model === option.id
+                                ? 'bg-[#F4F4F5] dark:bg-[#26262C] text-[#111827] dark:text-white'
+                                : 'text-[#3F3F46] dark:text-[#D4D4D8] hover:bg-[#F4F4F5] dark:hover:bg-[#222227]'
+                            }`}
+                          >
+                            <span className="w-full flex items-center gap-1.5 text-[12.5px] font-medium">
+                              <span>{option.label}</span>
+                              {option.badge && (
+                                <span className="text-[10px] font-normal px-1.5 py-0.5 rounded-full border border-[#D4D4D8] dark:border-[#3F3F46] text-[#71717A] dark:text-[#A1A1AA]">
+                                  {option.badge}
+                                </span>
+                              )}
+                              {option.note && (
+                                <span className="text-[10px] font-normal px-1.5 py-0.5 rounded-full border border-[#D4D4D8] dark:border-[#3F3F46] text-[#71717A] dark:text-[#A1A1AA]">
+                                  {option.note}
+                                </span>
+                              )}
+                              {modelAvailability && modelAvailability[option.id] === false && (
+                                <span className="text-[10px] font-normal px-1.5 py-0.5 rounded-full border border-[#D4D4D8] dark:border-[#3F3F46] text-[#71717A] dark:text-[#A1A1AA]">
+                                  Not connected
+                                </span>
+                              )}
+                              {option.multiplier && (
+                                <span className="ml-auto flex items-center gap-1 text-[11px] font-normal text-[#71717A]">
+                                  {option.strike && <span className="line-through">{option.strike}</span>}
+                                  <span>{option.multiplier}</span>
+                                </span>
+                              )}
+                            </span>
+                            {option.hint && (
+                              <span className="text-[11px] text-[#71717A]">{option.hint}</span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                   <button
                     type="button"
-                    onClick={onRequireLogin}
-                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-full text-[13px] text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F5] dark:hover:bg-[#22222A]"
-                  >
-                    自动
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="发送"
+                    aria-label={t('Send', '发送')}
                     onClick={onRequireLogin}
                     className="w-8 h-8 rounded-full bg-[#1EAD6F] hover:bg-[#199A62] text-white flex items-center justify-center"
                   >
@@ -135,19 +220,19 @@ export function SignedOutLanding({ onRequireLogin }: { onRequireLogin: () => voi
             <div className="mt-6 flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {CATEGORY_CHIPS.map((chip) => (
                 <button
-                  key={chip}
+                  key={chip.en}
                   type="button"
                   onClick={() => {
-                    setActiveChip(chip);
-                    if (chip !== '找货源') onRequireLogin();
+                    setActiveChip(chip.en);
+                    if (chip.en !== 'Source products') onRequireLogin();
                   }}
                   className={`h-9 shrink-0 px-4 rounded-full text-[13.5px] transition-colors ${
-                    activeChip === chip
+                    activeChip === chip.en
                       ? 'bg-[#F4F4F5] dark:bg-[#22222A] text-[#111827] dark:text-white'
                       : 'text-[#71717A] dark:text-[#8E8E98] hover:bg-[#F4F4F5] dark:hover:bg-[#22222A] hover:text-[#27272A] dark:hover:text-[#D4D4D8]'
                   }`}
                 >
-                  {chip}
+                  {t(chip.en, chip.zh)}
                 </button>
               ))}
             </div>
@@ -156,13 +241,13 @@ export function SignedOutLanding({ onRequireLogin }: { onRequireLogin: () => voi
             <div className="mt-3">
               {SOURCING_PROMPTS.map((prompt) => (
                 <button
-                  key={prompt}
+                  key={prompt.en}
                   type="button"
                   onClick={onRequireLogin}
                   className="w-full flex items-center gap-3 py-3 border-b border-[#F1F1F1] dark:border-[#232329] text-left group"
                 >
                   <span className="text-[13.5px] text-[#3F3F46] dark:text-[#B4B4BE] group-hover:text-[#111827] dark:group-hover:text-white">
-                    {prompt}
+                    {t(prompt.en, prompt.zh)}
                   </span>
                   <span className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full bg-[#F4F4F5] dark:bg-[#22222A] text-[12px] text-[#52525B] dark:text-[#A1A1AA] whitespace-nowrap shrink-0">
                     <span className="w-4 h-4 rounded-full bg-[#1EAD6F] text-white text-[9px] font-semibold flex items-center justify-center">
@@ -178,7 +263,10 @@ export function SignedOutLanding({ onRequireLogin }: { onRequireLogin: () => voi
         </div>
 
         <p className="pb-5 text-center text-[12px] text-[#9CA3AF] dark:text-[#71717A]">
-          内容由 AI 生成，请始终核实回复内容的准确性，可能存在偏差。
+          {t(
+            'Content is AI-generated. Always verify accuracy — mistakes are possible.',
+            '内容由 AI 生成，请始终核实回复内容的准确性，可能存在偏差。',
+          )}
         </p>
       </div>
     </div>

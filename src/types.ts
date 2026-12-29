@@ -1,3 +1,5 @@
+import type { ModelId } from './lib/models';
+
 export type NavSection =
   | 'new-task'
   | 'chat'
@@ -169,5 +171,5 @@ export interface WorkspaceState {
   pinnedMoreItems: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub'>;
   selectedAgentId: string;
   linkedStore: string;
-  thinkingMode: 'Auto' | 'Fast' | 'Deep';
+  model: ModelId;
 }

@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { MODEL_OPTIONS, useModelAvailability, type ModelId } from '../lib/models';
 import {
   ArrowLeftRight,
   ArrowUp,
@@ -84,7 +85,8 @@ export function DesignView({ onSaveToOutputs }: DesignViewProps) {
   const [language, setLanguage] = useState('English (or Tagalog / natural Filipino)');
   const [audience, setAudience] = useState('E-commerce & social shoppers, age 18–34');
   const [goal, setGoal] = useState('Stop-the-scroll clicks & high conversion');
-  const [thinkingMode, setThinkingMode] = useState<'Auto' | 'Fast' | 'Deep'>('Auto');
+  const [model, setModel] = useState<ModelId>('Auto');
+  const modelAvailability = useModelAvailability();
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [showBriefOptions, setShowBriefOptions] = useState(false);
   const [refs, setRefs] = useState<RefMedia[]>([]);
@@ -144,7 +146,7 @@ export function DesignView({ onSaveToOutputs }: DesignViewProps) {
           language,
           audience,
           goal,
-          thinkingMode,
+          model,
         }),
       });
       const data = await res.json();
@@ -410,26 +412,29 @@ export function DesignView({ onSaveToOutputs }: DesignViewProps) {
                       className="h-8 px-2.5 rounded-lg text-[12.5px] text-[#D4D4D8] hover:bg-[#24242B] inline-flex items-center gap-1.5 transition-colors"
                     >
                       <Box className="w-3.5 h-3.5 text-[#8E8E98]" />
-                      <span>{thinkingMode}</span>
+                      <span>{model}</span>
                       <ChevronDown className="w-3.5 h-3.5 text-[#71717A]" />
                     </button>
                     {modeMenuOpen && (
-                      <div className="absolute right-0 bottom-full mb-2 w-40 rounded-xl bg-[#18181B] border border-[#2E2E35] shadow-2xl p-1 z-30">
-                        {(['Auto', 'Fast', 'Deep'] as const).map((m) => (
+                      <div className="absolute right-0 bottom-full mb-2 w-48 rounded-xl bg-[#18181B] border border-[#2E2E35] shadow-2xl p-1 z-30">
+                        {MODEL_OPTIONS.map((option) => (
                           <button
-                            key={m}
+                            key={option.id}
                             type="button"
                             onClick={() => {
-                              setThinkingMode(m);
+                              setModel(option.id);
                               setModeMenuOpen(false);
                             }}
-                            className={`w-full text-left px-3 py-1.5 rounded-lg text-[12.5px] ${
-                              thinkingMode === m
+                            className={`w-full flex items-center justify-between gap-2 text-left px-3 py-1.5 rounded-lg text-[12.5px] ${
+                              model === option.id
                                 ? 'bg-[#26262E] text-white font-medium'
                                 : 'text-[#B4B4BE] hover:bg-[#212127]'
                             }`}
                           >
-                            {m}
+                            <span>{option.label}</span>
+                            <span className="text-[10.5px] text-[#71717A]">
+                              {modelAvailability && modelAvailability[option.id] === false ? 'Not connected' : option.multiplier || option.badge || ''}
+                            </span>
                           </button>
                         ))}
                       </div>

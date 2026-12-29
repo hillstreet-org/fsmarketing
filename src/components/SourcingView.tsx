@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MODEL_OPTIONS, type ModelId } from '../lib/models';
 import {
   ArrowRight,
   Check,
@@ -39,8 +40,8 @@ interface SourcingViewProps {
   plugins: PluginItem[];
   skills: SkillItem[];
   knowledgeBase: KnowledgeDoc[];
-  thinkingMode: 'Auto' | 'Fast' | 'Deep';
-  onChangeThinkingMode: (mode: 'Auto' | 'Fast' | 'Deep') => void;
+  model: ModelId;
+  onChangeModel: (model: ModelId) => void;
   onTogglePlugin: (id: string) => void;
   onToggleSkill: (id: string) => void;
   onManagePlugins: () => void;
@@ -53,8 +54,8 @@ export function SourcingView({
   plugins,
   skills,
   knowledgeBase,
-  thinkingMode,
-  onChangeThinkingMode,
+  model,
+  onChangeModel,
   onTogglePlugin,
   onToggleSkill,
   onManagePlugins,
@@ -204,8 +205,8 @@ ${report.negotiationScript}`;
             onManagePlugins={onManagePlugins}
             onManageSkills={onManageSkills}
             onOpenKnowledge={onOpenKnowledge}
-            thinkingMode={thinkingMode}
-            onChangeThinkingMode={onChangeThinkingMode}
+            model={model}
+            onChangeModel={onChangeModel}
             showFreeTag
             helperText="Benchmark supplier profiles across Alibaba.com, 1688, and Global Sources."
           />

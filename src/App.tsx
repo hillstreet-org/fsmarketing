@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Menu } from 'lucide-react';
 import { INITIAL_WORKSPACE_STATE } from './data/seed';
+import { normalizeModel } from './lib/models';
+import { t } from './lib/i18n';
 import type {
   Agent,
   ChannelBot,
@@ -65,6 +67,7 @@ function mergeWorkspaceState(parsed: Partial<WorkspaceState>): WorkspaceState {
   return {
     ...INITIAL_WORKSPACE_STATE,
     ...parsed,
+    model: normalizeModel(parsed.model),
     skills: [...existingSkills, ...missingSkills],
     pinnedMoreItems,
     profile: {
@@ -365,7 +368,7 @@ export default function App() {
             : [],
           attachments,
           linkedStore: state.linkedStore,
-          thinkingMode: state.thinkingMode,
+          model: state.model,
         }),
       });
 
@@ -593,7 +596,11 @@ export default function App() {
         </div>
 
         {activeSection === 'new-task' && !signedIn && (
-          <SignedOutLanding onRequireLogin={() => setLoginOpen(true)} />
+          <SignedOutLanding
+            onRequireLogin={() => setLoginOpen(true)}
+            model={state.model}
+            onChangeModel={(model) => setState((prev) => ({ ...prev, model }))}
+          />
         )}
 
         {(activeSection === 'new-task' || activeSection === 'chat') &&
@@ -611,8 +618,8 @@ export default function App() {
             knowledgeBase={state.knowledgeBase}
             linkedStore={state.linkedStore}
             onChangeLinkedStore={(linkedStore) => setState((prev) => ({ ...prev, linkedStore }))}
-            thinkingMode={state.thinkingMode}
-            onChangeThinkingMode={(thinkingMode) => setState((prev) => ({ ...prev, thinkingMode }))}
+            model={state.model}
+            onChangeModel={(model) => setState((prev) => ({ ...prev, model }))}
             onTogglePlugin={togglePlugin}
             onToggleSkill={toggleSkill}
             onManagePlugins={() => {
@@ -847,8 +854,8 @@ export default function App() {
             plugins={state.plugins}
             skills={state.skills}
             knowledgeBase={state.knowledgeBase}
-            thinkingMode={state.thinkingMode}
-            onChangeThinkingMode={(thinkingMode) => setState((prev) => ({ ...prev, thinkingMode }))}
+            model={state.model}
+            onChangeModel={(model) => setState((prev) => ({ ...prev, model }))}
             onTogglePlugin={togglePlugin}
             onToggleSkill={toggleSkill}
             onManagePlugins={() => {
@@ -969,7 +976,7 @@ export default function App() {
             },
           }));
           setLoginOpen(false);
-          showToast(`已登录（${methodLabel || 'Clerk'}）`);
+          showToast(t(`Signed in (${methodLabel || 'Clerk'})`, `已登录（${methodLabel || 'Clerk'}）`));
         }}
       />
 
