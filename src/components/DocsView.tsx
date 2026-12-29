@@ -67,6 +67,8 @@ const DOC_GROUPS: DocGroup[] = [
       { title: 'Skills', summary: 'Install, manage, and create reusable agent skills' },
       { title: 'Scheduled Tasks', summary: 'Create scheduled and recurring agent tasks' },
       { title: 'IM Channels', summary: 'Connect IM channels and receive task notifications' },
+      { title: 'Experts overview', summary: 'Browse and use prebuilt experts for recurring work' },
+      { title: 'Design', summary: 'Design, image and video generation in the workspace' },
     ],
   },
   {

@@ -792,10 +792,46 @@ export async function handleSpaApi(request, env, ctx) {
           : id === "Auto"
             ? AUTO_ORDER.some((other) => Boolean(providerKey(env, MODEL_ROUTES[other]))) || Boolean(openRouterKey(env))
             : Boolean(providerKey(env, route)) || Boolean(openRouterKey(env));
-      return { id, provider: route.provider, available };
+      const native = Boolean(providerKey(env, route));
+      return { id, provider: route.provider, available, native };
     });
     const freeModels = await openRouterFreeModels(env);
     return json({ ok: true, default: "Auto", agent: "v2", models, freeModels });
+  }
+
+  if (path === "/api/providers/status" && method === "GET") {
+    const has = (name) => Boolean(String(env[name] || "").trim());
+    const providers = Object.keys(MODEL_ROUTES)
+      .filter((id) => MODEL_ROUTES[id].keyEnv)
+      .map((id) => {
+        const route = MODEL_ROUTES[id];
+        return {
+          id,
+          provider: route.provider,
+          api: route.api || null,
+          model: String(env[route.modelEnv] || route.defaultModel || ""),
+          configured: Boolean(providerKey(env, route)),
+        };
+      });
+    const services = {
+      langfuse: { configured: has("LANGFUSE_PUBLIC_KEY") && has("LANGFUSE_SECRET_KEY"), baseUrl: String(env.LANGFUSE_BASE_URL || "") },
+      sentry: { configured: has("SENTRY_PUBLIC_KEY") && has("SENTRY_OTLP_URL") },
+      composio: { configured: has("COMPOSIO_API_KEY") },
+      linear: { configured: has("LINEAR_API_KEY") },
+      notion: { configured: has("NOTION_API_KEY") },
+      gitbook: { configured: has("GITBOOK_API_TOKEN") },
+      github: { configured: has("GITHUB_TOKEN") },
+      dockerhub: { configured: has("DOCKERHUB_USERNAME") && has("DOCKERHUB_TOKEN") },
+      clerk: { configured: has("CLERK_SECRET_KEY") && has("CLERK_PUBLISHABLE_KEY") },
+      cloudflare: { configured: has("CLOUDFLARE_API_TOKEN") },
+      gemini: { configured: has("GEMINI_API_KEY") },
+      openai: { configured: has("OPENAI_API_KEY") },
+      anthropic: { configured: has("ANTHROPIC_API_KEY") },
+      nvidia: { configured: has("NVIDIA_API_KEY") },
+      openrouter: { configured: has("OPENROUTER_API_KEY") },
+    };
+    const missing = Object.entries(services).filter(([, v]) => !v.configured).map(([k]) => k);
+    return json({ ok: true, checkedAt: new Date().toISOString(), providers, services, missing });
   }
 
   if (path === "/api/rea/blueprint" && method === "GET") {
