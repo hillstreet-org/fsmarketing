@@ -104,6 +104,23 @@ export function Sidebar({
   const [sidebarMode, setSidebarMode] = useState<'agent' | 'group'>('agent');
   const [moreOpen, setMoreOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [prefOpen, setPrefOpen] = useState(false);
+  const [prefSub, setPrefSub] = useState<'language' | 'currency' | null>(null);
+  const [currency, setCurrency] = useState<string>(() => {
+    try {
+      return localStorage.getItem('fsmarketing.currency') || 'USD';
+    } catch {
+      return 'USD';
+    }
+  });
+  const pickCurrency = (code: string) => {
+    setCurrency(code);
+    try {
+      localStorage.setItem('fsmarketing.currency', code);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const moreRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
 
@@ -659,8 +676,8 @@ export function Sidebar({
               <button
                 type="button"
                 onClick={() => {
-                  setAccountOpen(false);
-                  onOpenAccountModal('preferences');
+                  setPrefOpen((prev) => !prev);
+                  setPrefSub(null);
                 }}
                 className="w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] text-[#27272A] dark:text-[#E4E4E7] hover:bg-[#F4F4F4] dark:hover:bg-[#24242A]"
               >
@@ -668,8 +685,76 @@ export function Sidebar({
                   <SlidersHorizontal className="w-4 h-4 text-[#71717A] dark:text-[#A1A1AA]" />
                   Preference
                 </span>
-                <ChevronRight className="w-3.5 h-3.5 text-[#71717A]" />
+                <ChevronRight className={`w-3.5 h-3.5 text-[#71717A] transition-transform ${prefOpen ? 'rotate-90' : ''}`} />
               </button>
+              {prefOpen && (
+                <div className="pl-6 pr-1 pb-1 space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setPrefSub(prefSub === 'language' ? null : 'language')}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] text-[#3F3F46] dark:text-[#D4D4D8] hover:bg-[#F4F4F4] dark:hover:bg-[#24242A]"
+                  >
+                    <span>Language</span>
+                    <span className="text-[11px] text-[#71717A]">{locale === 'zh' ? '简体中文' : 'English'}</span>
+                  </button>
+                  {prefSub === 'language' && (
+                    <div className="rounded-lg border border-[#E5E7EB] dark:border-[#2E2E34] p-1 space-y-0.5">
+                      {([
+                        { code: 'en', label: 'English' },
+                        { code: 'zh', label: '简体中文' },
+                      ] as const).map((item) => (
+                        <button
+                          key={item.code}
+                          type="button"
+                          onClick={() => setLocale(item.code)}
+                          className={`w-full text-left px-2 py-1.5 rounded-md text-[12.5px] ${
+                            locale === item.code
+                              ? 'bg-[#E6F6EE] dark:bg-[#1D2A24] text-[#158052] dark:text-[#34D399] font-medium'
+                              : 'text-[#3F3F46] dark:text-[#D4D4D8] hover:bg-[#F4F4F4] dark:hover:bg-[#24242A]'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setPrefSub(prefSub === 'currency' ? null : 'currency')}
+                    className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[12.5px] text-[#3F3F46] dark:text-[#D4D4D8] hover:bg-[#F4F4F4] dark:hover:bg-[#24242A]"
+                  >
+                    <span>Currency</span>
+                    <span className="text-[11px] text-[#71717A]">{currency}</span>
+                  </button>
+                  {prefSub === 'currency' && (
+                    <div className="rounded-lg border border-[#E5E7EB] dark:border-[#2E2E34] p-1 space-y-0.5 max-h-[180px] overflow-y-auto">
+                      {[
+                        ['USD', 'US Dollar'],
+                        ['CNY', 'Chinese Yuan'],
+                        ['EUR', 'Euro'],
+                        ['JPY', 'Japanese Yen'],
+                        ['KRW', 'Korean Won'],
+                        ['INR', 'Indian Rupee'],
+                        ['CHF', 'Swiss Franc'],
+                        ['CAD', 'Canadian Dollar'],
+                      ].map(([code, label]) => (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => pickCurrency(code)}
+                          className={`w-full text-left px-2 py-1.5 rounded-md text-[12px] ${
+                            currency === code
+                              ? 'bg-[#E6F6EE] dark:bg-[#1D2A24] text-[#158052] dark:text-[#34D399] font-medium'
+                              : 'text-[#3F3F46] dark:text-[#D4D4D8] hover:bg-[#F4F4F4] dark:hover:bg-[#24242A]'
+                          }`}
+                        >
+                          {code} - {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => {

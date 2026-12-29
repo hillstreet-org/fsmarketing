@@ -331,6 +331,19 @@ async function traceLangfuse(env, { name, input, output, model, requestedModel, 
       headers: { "content-type": "application/json", authorization: auth.header },
       body: JSON.stringify(payload)
     });
+    // Mirror the same spans to Sentry's OTLP traces endpoint when configured.
+    const sentryUrl = String(env.SENTRY_OTLP_URL || "").trim();
+    const sentryKey = String(env.SENTRY_PUBLIC_KEY || "").trim();
+    if (sentryUrl && sentryKey) {
+      await fetch(sentryUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "X-Sentry-Auth": `Sentry sentry_key=${sentryKey}`
+        },
+        body: JSON.stringify(payload)
+      });
+    }
   } catch {
     /* tracing is best-effort */
   }
