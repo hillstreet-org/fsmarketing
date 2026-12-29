@@ -245,6 +245,283 @@ async function callAnthropic(env, route, { system, prompt }) {
   return (payload?.content || []).map((part) => part.text || "").join("");
 }
 
+// ---- Agentic loop: tools, reasoning steps, memory ---------------------------
+const HELP_TOPICS = [
+  "What is Accio Work — product overview and feature highlights",
+  "Install & Updates — download, install, update, extension setup",
+  "Login & Account — supported login methods and troubleshooting",
+  "Credits & Limits — credit rules, usage limits, reset timing, cost controls",
+  "Credit Refunds & Tips — refund eligibility and usage optimisation",
+  "Billing & Subscription — plans, billing, upgrades, refunds",
+  "Start a Task — run your first task and connect work context",
+  "Agents — configure and launch agents",
+  "Plugins — install and use plugins for apps and business workflows",
+  "Skills — install, manage, and create reusable agent skills",
+  "Scheduled Tasks — recurring agent tasks",
+  "IM Channels — connect IM channels for notifications",
+  "General Automation, Automated Sourcing, Automated Marketing use cases",
+  "Accio Sourcing Toolkit, Permissions & Security, Agent Core Design, Agent Evolution, Agent Memory"
+];
+
+const AGENT_TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "calculator",
+      description: "Evaluate a basic arithmetic expression (+, -, *, /, parentheses, decimals).",
+      parameters: {
+        type: "object",
+        properties: { expression: { type: "string", description: "e.g. (1200*0.35)+18" } },
+        required: ["expression"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "current_time",
+      description: "Return the current UTC date and time in ISO format.",
+      parameters: { type: "object", properties: {} }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "docs_search",
+      description: "Search the FS Marketing / Accio Work help centre topics.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "memory_save",
+      description: "Persist a short note in the workspace long-term memory (KV).",
+      parameters: {
+        type: "object",
+        properties: { key: { type: "string" }, value: { type: "string" } },
+        required: ["key", "value"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "memory_read",
+      description: "Read a previously saved workspace memory note by key.",
+      parameters: {
+        type: "object",
+        properties: { key: { type: "string" } },
+        required: ["key"]
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "linear_create_issue",
+      description: "Create a Linear issue in the connected workspace.",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          description: { type: "string" }
+        },
+        required: ["title"]
+      }
+    }
+  }
+];
+
+async function runTool(env, name, args) {
+  try {
+    if (name === "calculator") {
+      const expr = String(args.expression || "");
+      if (!/^[0-9+\-*/(). %]+$/.test(expr)) return "Refused: only arithmetic is allowed.";
+      const value = Function(`"use strict"; return (${expr});`)();
+      return String(value);
+    }
+    if (name === "current_time") return new Date().toISOString();
+    if (name === "docs_search") {
+      const q = String(args.query || "").toLowerCase();
+      const hits = HELP_TOPICS.filter((t) => t.toLowerCase().includes(q));
+      return hits.length ? hits.join("\n") : "No help topic matched.";
+    }
+    if (name === "memory_save") {
+      const kv = env.fsmarketing_wk;
+      if (!kv) return "Memory store unavailable.";
+      await kv.put(`agent:memory:${String(args.key)}`, String(args.value));
+      return `Saved memory "${args.key}".`;
+    }
+    if (name === "memory_read") {
+      const kv = env.fsmarketing_wk;
+      if (!kv) return "Memory store unavailable.";
+      const value = await kv.get(`agent:memory:${String(args.key)}`);
+      return value === null ? "No memory stored for that key." : value;
+    }
+    if (name === "linear_create_issue") {
+      const key = String(env.LINEAR_API_KEY || "").trim();
+      if (!key) return "Linear is not connected (LINEAR_API_KEY missing).";
+      const gql = async (query, variables) => {
+        const r = await fetch("https://api.linear.app/graphql", {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: key },
+          body: JSON.stringify({ query, variables })
+        });
+        return r.json();
+      };
+      const teams = await gql("{ teams { nodes { id name } } }");
+      const team = teams?.data?.teams?.nodes?.[0];
+      if (!team) return "No Linear team available.";
+      const created = await gql(
+        "mutation($teamId:String!,$title:String!,$description:String){ issueCreate(input:{teamId:$teamId,title:$title,description:$description}){ success issue { identifier url } } }",
+        { teamId: team.id, title: String(args.title), description: String(args.description || "") }
+      );
+      const issue = created?.data?.issueCreate?.issue;
+      return issue ? `Created ${issue.identifier} — ${issue.url}` : `Linear error: ${JSON.stringify(created?.errors || created)}`;
+    }
+    return `Unknown tool ${name}`;
+  } catch (error) {
+    return `Tool ${name} failed: ${String(error?.message || error).slice(0, 200)}`;
+  }
+}
+
+/** Some free models emit tool calls as text markup instead of OpenAI tool_calls. */
+function parseTextToolCall(content) {
+  if (!content) return null;
+  const invoke = content.match(/<invoke\s+name="([^"]+)"/);
+  if (invoke) {
+    const args = {};
+    const paramRe = /<parameter\s+name="([^"]+)">([\s\S]*?)<\/parameter>/g;
+    let m;
+    while ((m = paramRe.exec(content))) args[m[1]] = m[2].trim();
+    return { name: invoke[1], args };
+  }
+  const fnCall = content.match(/<function_call>\s*([A-Za-z0-9_]+)\s*<\/function_call>/);
+  if (fnCall) {
+    let args = {};
+    const rawArgs = content.match(/<function_args>([\s\S]*?)<\/function_args>/);
+    if (rawArgs) {
+      try {
+        args = JSON.parse(rawArgs[1].trim());
+      } catch {
+        args = {};
+      }
+    }
+    return { name: fnCall[1], args };
+  }
+  const bare = content.trim().match(/^\{[\s\S]*"name"\s*:[\s\S]*\}$/);
+  if (bare) {
+    try {
+      const obj = JSON.parse(bare[0]);
+      const name = obj.name || obj.tool || obj.function;
+      const args = obj.arguments || obj.parameters || obj.args || {};
+      if (name) return { name, args: typeof args === "string" ? JSON.parse(args) : args };
+    } catch {
+      /* ignore */
+    }
+  }
+  if (!content.includes("<tool_call>")) return null;
+  const jsonMatch = content.match(/<tool_call>\s*(\{[\s\S]*?\})\s*<\/tool_call>/);
+  if (jsonMatch) {
+    try {
+      const obj = JSON.parse(jsonMatch[1]);
+      const name = obj.name || obj.tool || obj.function;
+      const args = obj.arguments || obj.parameters || obj.args || {};
+      if (name) return { name, args: typeof args === "string" ? JSON.parse(args) : args };
+    } catch {
+      /* fall through to XML parsing */
+    }
+  }
+  const args = {};
+  const paramRe = /<parameter\s+name="([^"]+)">([\s\S]*?)<\/parameter>/g;
+  let m;
+  while ((m = paramRe.exec(content))) args[m[1]] = m[2].trim();
+  let name = null;
+  const named = content.match(/<tool_call\s+name="([^"]+)"/) || content.match(/<function=([^>]+)>/) || content.match(/name="([^"]+)"/);
+  if (named) name = named[1];
+  if (!name) {
+    if ("expression" in args) name = "calculator";
+    else if ("query" in args) name = "docs_search";
+    else if ("key" in args && "value" in args) name = "memory_save";
+    else if ("key" in args) name = "memory_read";
+    else if ("title" in args) name = "linear_create_issue";
+  }
+  return name ? { name, args } : null;
+}
+
+async function runAgentLoop(env, { system, prompt, model }) {
+  const orKey = openRouterKey(env);
+  if (!orKey) throw new Error("OpenRouter key missing");
+  const pool = await openRouterFreeModels(env);
+  const candidates = [];
+  if (model) candidates.push(model);
+  for (const m of pool) if (!candidates.includes(m.id)) candidates.push(m.id);
+  if (!candidates.length) candidates.push("openrouter/free");
+  const steps = [];
+  let usedModel = candidates[0];
+  for (const candidate of candidates) {
+    try {
+      const messages = [
+        { role: "system", content: system + "\n\nYou are an agent. Use the provided tools when they help; otherwise answer directly and concisely." },
+        { role: "user", content: prompt }
+      ];
+      for (let round = 0; round < 4; round += 1) {
+        const res = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${orKey}`,
+            "HTTP-Referer": "https://app.fsmarketing.pro",
+            "X-Title": "FS Marketing"
+          },
+          body: JSON.stringify({ model: candidate, messages, tools: AGENT_TOOLS, tool_choice: "auto" })
+        });
+        if (!res.ok) throw new Error(`OpenRouter ${candidate} error ${res.status}: ${(await res.text()).slice(0, 160)}`);
+        const data = await res.json();
+        const msg = data?.choices?.[0]?.message;
+        if (!msg) throw new Error("Empty completion");
+        if (msg.tool_calls && msg.tool_calls.length) {
+          messages.push(msg);
+          for (const call of msg.tool_calls) {
+            let args = {};
+            try {
+              args = JSON.parse(call.function.arguments || "{}");
+            } catch {
+              args = {};
+            }
+            steps.push(`Tool: ${call.function.name}(${JSON.stringify(args).slice(0, 160)})`);
+            const result = await runTool(env, call.function.name, args);
+            steps.push(`Result: ${String(result).slice(0, 200)}`);
+            messages.push({ role: "tool", tool_call_id: call.id, content: String(result) });
+          }
+          continue;
+        }
+        const content = String(msg.content || "");
+        const parsed = parseTextToolCall(content);
+        if (parsed) {
+          steps.push(`Tool: ${parsed.name}(${JSON.stringify(parsed.args).slice(0, 160)})`);
+          const result = await runTool(env, parsed.name, parsed.args);
+          steps.push(`Result: ${String(result).slice(0, 200)}`);
+          messages.push({ role: "assistant", content });
+          messages.push({ role: "user", content: `Tool ${parsed.name} returned: ${String(result)}. Now answer the user's request directly without more tool markup.` });
+          continue;
+        }
+        usedModel = data?.model || candidate;
+        return { text: content.replace(/<\/?tool_call>/g, "").replace(/<\/?function_call>/g, "").replace(/<\/?function_args>/g, "").replace(/<\/?function_calls>/g, "").replace(/<\/?invoke[^>]*>/g, "").replace(/<\/?parameter[^>]*>/g, "").trim(), model: usedModel, steps };
+      }
+      return { text: "I stopped after several tool steps without a final answer.", model: candidate, steps };
+    } catch (error) {
+      steps.push(`Model ${candidate} failed: ${String(error?.message || error).slice(0, 140)}`);
+    }
+  }
+  throw new Error(`Agent loop failed: ${steps.slice(-2).join(" | ")}`);
+}
+
 async function generate(env, route, input) {
   if (route.api === "anthropic") return callAnthropic(env, route, input);
   if (route.api === "openai") return callOpenAiCompatible(env, route, input);
@@ -466,10 +743,12 @@ export async function handleSpaApi(request, env, ctx) {
         prompt: message
       };
       let text;
+      const agentSteps = [];
       if (openRouter) {
-        const result = await callOpenRouterRotating(env, input, route.defaultModel || "");
+        const result = await runAgentLoop(env, { ...input, model: route.defaultModel || "" });
         text = result.text;
         model = result.model;
+        agentSteps.push(...result.steps);
       } else {
         try {
           text = await generate(env, route, input);
@@ -490,7 +769,7 @@ export async function handleSpaApi(request, env, ctx) {
         ]);
       }
       return sse([
-        ["reasoning", { steps: [`Loaded ${agent.name || "Accio Assistant"} context and system playbook`, `Model: ${model}`] }],
+        ["reasoning", { steps: [`Loaded ${agent.name || "Accio Assistant"} context and system playbook`, ...agentSteps, `Model: ${model}`] }],
         ["delta", { text }],
         ["done", { ok: true, model, requestedModel: requested }]
       ]);
