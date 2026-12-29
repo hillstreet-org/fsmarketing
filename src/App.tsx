@@ -927,6 +927,28 @@ export default function App() {
               setActiveThreadId(null);
               setActiveSection('new-task');
             }}
+            onSendMessage={(threadId, text) => {
+              setState((prev) => ({
+                ...prev,
+                threads: prev.threads.map((t) =>
+                  t.id === threadId
+                    ? {
+                        ...t,
+                        updatedAt: new Date().toISOString(),
+                        messages: [
+                          ...t.messages,
+                          {
+                            id: `m-${Date.now()}`,
+                            role: 'user' as const,
+                            content: text,
+                            createdAt: new Date().toISOString(),
+                          },
+                        ],
+                      }
+                    : t,
+                ),
+              }));
+            }}
           />
         )}
       </div>
