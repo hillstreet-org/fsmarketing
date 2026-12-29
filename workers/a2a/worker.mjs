@@ -94,11 +94,21 @@ async function raiseAlert(env, kind, detail) {
       expirationTtl: 60 * 60 * 24 * 14,
     });
     if (env.ALERT_WEBHOOK_URL) {
-      await fetch(env.ALERT_WEBHOOK_URL, {
+      const target = new URL(env.ALERT_WEBHOOK_URL);
+      const init = {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          ...(env.FSM_INTERNAL_TOKEN ? { "x-fsm-internal": env.FSM_INTERNAL_TOKEN } : {}),
+        },
         body: JSON.stringify({ text: `[FSMarketing A2A] ${kind}`, ...record }),
-      });
+      };
+      // Same-zone URLs go through the service binding (public fetches can 522).
+      if (env.API && target.hostname === "app.fsmarketing.pro") {
+        await env.API.fetch(new Request(target.toString(), init));
+      } else {
+        await fetch(target.toString(), init);
+      }
     }
   } catch (error) {
     await audit(env.A2A_TASKS, { type: "alert_failed", kind, error: String(error?.message || error) });
@@ -180,15 +190,73 @@ function checkExpectation(data, expect) {
  * endpoint uses. State lives in KV (`mission:state`) so cycles survive isolate
  * restarts; each step is idempotent through its idempotency key.
  */
+
+/**
+ * Live A2A smoke test: one SendMessage(health_check) through the same handler
+ * the public endpoint uses (which traverses API -> MCP backend). Runs at the
+ * start of every autopilot cycle so drift is detected even when the mission is
+ * already complete; a failure raises an escalation alert.
+ */
+export async function runSmokeTest(env) {
+  const handler = createHandler(env);
+  const started = Date.now();
+  let ok = false;
+  let taskId = null;
+  let detail = null;
+  try {
+    const response = await handler(
+      new Request("https://mcp.fsmarketing.pro/a2a", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(env.A2A_TOKEN ? { authorization: `Bearer ${env.A2A_TOKEN}` } : {}),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "SendMessage",
+          params: {
+            message: { messageId: crypto.randomUUID(), role: "ROLE_USER", parts: [{ data: { skillId: "health_check" } }] },
+            metadata: { skillId: "health_check" },
+          },
+        }),
+      })
+    );
+    const payload = await response.json();
+    const task = payload?.result?.task;
+    taskId = task?.id || null;
+    const data = task?.artifacts?.[0]?.parts?.[0]?.data || {};
+    ok = task?.status?.state === TASK_STATE.COMPLETED && data.status === "ok";
+    detail = { state: task?.status?.state || null, artifact: data };
+  } catch (error) {
+    detail = { error: String(error?.message || error) };
+  }
+  const latencyMs = Date.now() - started;
+  const record = { at: new Date().toISOString(), ok, latencyMs, taskId, detail };
+  await env.A2A_TASKS.put("smoke:latest", JSON.stringify(record), { expirationTtl: 60 * 60 * 24 * 14 });
+  await audit(env.A2A_TASKS, { type: "smoke", ok, latencyMs, taskId });
+  if (!ok) await raiseAlert(env, "a2a_smoke_failed", { latencyMs, detail });
+  return record;
+}
+
 export async function runAutopilotCycle(env, { trigger = "cron" } = {}) {
   const kv = env.A2A_TASKS;
   const stateRaw = await kv.get("mission:state");
   const state = stateRaw ? JSON.parse(stateRaw) : structuredClone(seedState);
   const started = Date.now();
 
+  // Every cycle starts with a live smoke test, including no-op cycles.
+  const smoke = await runSmokeTest(env);
+  state.smoke = { at: smoke.at, ok: smoke.ok, latencyMs: smoke.latencyMs };
+  await kv.put("mission:state", JSON.stringify(state));
+  if (!smoke.ok) {
+    await audit(kv, { type: "cycle", trigger, result: "smoke_failed", status: state.status });
+    return { ok: false, result: "smoke_failed", status: state.status, cycle: state.cycle_count || 0, smoke };
+  }
+
   if (state.status === "done") {
-    await audit(kv, { type: "cycle", trigger, result: "no_change", status: "done" });
-    return { ok: true, result: "no_change", status: state.status, cycle: state.cycle_count || 0 };
+    await audit(kv, { type: "cycle", trigger, result: "no_change", status: "done", smokeOk: smoke.ok, smokeLatencyMs: smoke.latencyMs });
+    return { ok: true, result: "no_change", status: state.status, cycle: state.cycle_count || 0, smoke };
   }
 
   const handler = createHandler(env);
@@ -385,6 +453,30 @@ export default {
       const sub = path.slice("/a2a/scheduler".length);
       const target = new URL(`https://autopilot${sub}${url.search}`);
       return stub.fetch(new Request(target.toString(), { method: request.method }));
+    }
+
+    if (path === "/a2a/alert-test" && request.method === "POST") {
+      const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.A2A_TOKEN || supplied !== env.A2A_TOKEN) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
+      }
+      await raiseAlert(env, "test_alert", { source: "manual", at: new Date().toISOString() });
+      return new Response(JSON.stringify({ ok: true, webhookConfigured: Boolean(env.ALERT_WEBHOOK_URL) }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+
+    if (path === "/a2a/smoke" && request.method === "GET") {
+      const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.A2A_TOKEN || supplied !== env.A2A_TOKEN) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
+      }
+      const latest = await env.A2A_TASKS.get("smoke:latest");
+      return new Response(JSON.stringify(latest ? JSON.parse(latest) : { ok: false, detail: { error: "no_smoke_yet" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
     }
 
     if (path === "/a2a/audit" && request.method === "GET") {

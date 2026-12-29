@@ -430,11 +430,14 @@ const AGENT_TOOLS = [
     type: "function",
     function: {
       name: "import_tiktok",
-      description: "FS Marketing MCP: queue a TikTok Shop import job for a product URL.",
+      description: "FS Marketing MCP: queue a TikTok Shop import job for a product URL. Requires rights_confirmed=true, meaning the caller confirms it owns the listing or has permission to import it.",
       parameters: {
         type: "object",
-        properties: { url: { type: "string", description: "Product URL to import" } },
-        required: ["url"]
+        properties: {
+          url: { type: "string", description: "Product URL to import" },
+          rights_confirmed: { type: "boolean", description: "Must be true: confirms the caller owns the listing or has permission to import it" }
+        },
+        required: ["url", "rights_confirmed"]
       }
     }
   }
@@ -917,6 +920,24 @@ export async function handleSpaApi(request, env, ctx) {
   if (path === "/api/mcp/tools" && method === "GET") {
     const listed = await listMcpTools(env);
     return json({ ok: listed.ok, error: listed.error, count: listed.tools.length, tools: listed.tools });
+  }
+
+  // Autopilot escalation alert receiver (A2A worker -> here -> D1).
+  if (path === "/api/alerts/autopilot" && method === "POST") {
+    const supplied = request.headers.get("x-fsm-internal") || "";
+    if (!env.FSM_INTERNAL_TOKEN || supplied !== env.FSM_INTERNAL_TOKEN) return json({ error: "forbidden" }, 403);
+    let body = null;
+    try {
+      body = await request.json();
+    } catch {
+      body = null;
+    }
+    if (!body || !body.kind) return json({ error: "invalid_request" }, 400);
+    const id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO autopilot_alerts (id, kind, at, payload) VALUES (?, ?, ?, ?)")
+      .bind(id, String(body.kind), String(body.at || new Date().toISOString()), JSON.stringify(body))
+      .run();
+    return json({ ok: true, id });
   }
 
   // Internal JSON-RPC bridge for the A2A worker: reuses this Worker's MCP OAuth
