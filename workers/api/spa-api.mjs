@@ -334,6 +334,29 @@ const AGENT_TOOLS = [
         required: ["title"]
       }
     }
+  },
+  {
+    type: "function",
+    function: {
+      name: "linear_list_issues",
+      description: "List the most recently updated Linear issues with identifier, state, title and URL.",
+      parameters: {
+        type: "object",
+        properties: { limit: { type: "integer", description: "1-25, default 10" } }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "web_fetch",
+      description: "Fetch a public http(s) URL and return its readable text (HTML stripped, first 4000 characters).",
+      parameters: {
+        type: "object",
+        properties: { url: { type: "string", description: "Absolute http(s) URL" } },
+        required: ["url"]
+      }
+    }
   }
 ];
 
@@ -383,6 +406,54 @@ async function runTool(env, name, args) {
       );
       const issue = created?.data?.issueCreate?.issue;
       return issue ? `Created ${issue.identifier} — ${issue.url}` : `Linear error: ${JSON.stringify(created?.errors || created)}`;
+    }
+    if (name === "linear_list_issues") {
+      const key = String(env.LINEAR_API_KEY || "").trim();
+      if (!key) return "Linear is not connected (LINEAR_API_KEY missing).";
+      const limit = Math.min(Math.max(parseInt(String(args.limit || 10), 10) || 10, 1), 25);
+      const r = await fetch("https://api.linear.app/graphql", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: key },
+        body: JSON.stringify({
+          query: "query($limit:Int!){ issues(first:$limit, orderBy:updatedAt){ nodes { identifier title state { name } url } } }",
+          variables: { limit }
+        })
+      });
+      const data = await r.json();
+      const nodes = data?.data?.issues?.nodes || [];
+      if (!nodes.length) return `No Linear issues found. ${JSON.stringify(data?.errors || "").slice(0, 120)}`;
+      return nodes.map((n) => `${n.identifier} [${n.state?.name || "-"}] ${n.title} — ${n.url}`).join("\n");
+    }
+    if (name === "web_fetch") {
+      const raw = String(args.url || "").trim();
+      let url;
+      try {
+        url = new URL(raw);
+      } catch {
+        return "Invalid URL.";
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:") return "Only http(s) URLs are allowed.";
+      const host = url.hostname.toLowerCase();
+      if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host) || host === "[::1]") {
+        return "Refused: private or local addresses are not allowed.";
+      }
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 12000);
+      try {
+        const res = await fetch(url.toString(), {
+          signal: ctrl.signal,
+          redirect: "follow",
+          headers: { "user-agent": "FSMarketingAgent/1.0", accept: "text/html,application/json,text/plain" }
+        });
+        const type = res.headers.get("content-type") || "";
+        const body = await res.text();
+        const text = type.includes("html")
+          ? body.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()
+          : body.trim();
+        return `HTTP ${res.status} ${url.hostname}\n${text.slice(0, 4000)}`;
+      } finally {
+        clearTimeout(timer);
+      }
     }
     return `Unknown tool ${name}`;
   } catch (error) {
@@ -450,6 +521,7 @@ function parseTextToolCall(content) {
     else if ("key" in args && "value" in args) name = "memory_save";
     else if ("key" in args) name = "memory_read";
     else if ("title" in args) name = "linear_create_issue";
+    else if ("url" in args) name = "web_fetch";
   }
   return name ? { name, args } : null;
 }
