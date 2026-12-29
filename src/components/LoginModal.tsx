@@ -297,9 +297,7 @@ export function LoginModal({
           <div className="mt-6 flex items-center gap-5 border-b border-[#EEEEEE] dark:border-[#2A2A31]">
             {(
               [
-                { id: 'phone', label: t('Phone', '手机号登录') },
                 { id: 'email', label: t('Email', '邮箱登录') },
-                { id: 'wechat', label: t('WeChat', '微信登录') },
               ] as Array<{ id: LoginMethod; label: string }>
             ).map((tab) => (
               <button
@@ -429,7 +427,7 @@ export function LoginModal({
           </div>
 
           <div className="mt-4 flex items-center justify-center gap-4">
-            {SNS.map((item) => (
+            {SNS.filter((item) => item.strategy).map((item) => (
               <button
                 key={item.id}
                 type="button"
