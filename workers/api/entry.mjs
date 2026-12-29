@@ -375,6 +375,38 @@ const worker = {
       return withCors(wrapped, origin);
     }
 
+    // Static SPA (Accio Work clone) published from R2 under the `site/` prefix.
+    // Reserved service paths above keep their API semantics; every other GET/HEAD
+    // is resolved against the SPA bundle with an HTML navigation fallback.
+    const reserved = ["/health", "/api", "/mcp", "/ready", "/version", "/openapi.json", "/docs"];
+    const isReserved =
+      reserved.includes(pathname) ||
+      pathname.startsWith("/api/") ||
+      pathname.startsWith("/mcp/") ||
+      pathname.startsWith("/.well-known/") ||
+      pathname.startsWith("/v1/");
+    if ((method === "GET" || method === "HEAD") && !isReserved && env.ASSETS) {
+      const assetPath = pathname === "/" ? "/index.html" : pathname;
+      let object = await env.ASSETS.get(`site${assetPath}`);
+      if (!object) {
+        const accept = request.headers.get("accept") || "";
+        if (pathname === "/" || accept.includes("text/html")) {
+          object = await env.ASSETS.get("site/index.html");
+        }
+      }
+      if (object) {
+        const headers = new Headers();
+        object.writeHttpMetadata(headers);
+        headers.set("etag", object.httpEtag);
+        headers.set(
+          "cache-control",
+          pathname.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "public, max-age=300"
+        );
+        headers.set("x-served-by", "fsmarketing-api/spa");
+        return new Response(method === "HEAD" ? null : object.body, { status: 200, headers });
+      }
+    }
+
     return backend.fetch(request, env, ctx);
   },
 
