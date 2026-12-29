@@ -37,6 +37,22 @@ jobs:
           push: true
           tags: ${{ vars.DOCKERHUB_USERNAME }}/fsmarketing:latest
 
+  # A2A autopilot suites: protocol + push retries/dead-letter + retention +
+  # summary + alerts (e2e.mjs) and the Worker ops paths (ops.e2e.mjs). Both
+  # run in-process on ephemeral ports with no dependencies.
+  a2a-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: A2A protocol e2e
+        run: node workers/a2a/e2e.mjs
+      - name: A2A ops e2e
+        if: always()
+        run: node workers/a2a/ops.e2e.mjs
+
   # Edge workers owned by the standard domain surface (docs.fsmarketing.pro,
   # status.fsmarketing.pro). Both are self-contained single-file Workers with no
   # secrets, so they can be deployed straight from the repository.
