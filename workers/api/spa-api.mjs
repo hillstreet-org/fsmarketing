@@ -456,32 +456,42 @@ function parseTextToolCall(content) {
 
 async function runAgentLoop(env, { system, prompt, model }) {
   const orKey = openRouterKey(env);
-  if (!orKey) throw new Error("OpenRouter key missing");
-  const pool = await openRouterFreeModels(env);
-  const candidates = [];
-  if (model) candidates.push(model);
-  for (const m of pool) if (!candidates.includes(m.id)) candidates.push(m.id);
-  if (!candidates.length) candidates.push("openrouter/free");
+  const nvKey = String(env.NVIDIA_API_KEY || "").trim();
+  const attempts = [];
+  if (nvKey) {
+    for (const m of ["nvidia/nemotron-3.5-lightning-30b-a3b", "qwen/qwen4-35b-a3b"]) {
+      attempts.push({ base: "https://integrate.api.nvidia.com/v1", key: nvKey, model: m, label: "NVIDIA" });
+    }
+  }
+  if (orKey) {
+    const pool = await openRouterFreeModels(env);
+    const models = [];
+    if (model) models.push(model);
+    for (const m of pool) if (!models.includes(m.id)) models.push(m.id);
+    if (!models.length) models.push("openrouter/free");
+    for (const m of models) attempts.push({ base: OPENROUTER_BASE, key: orKey, model: m, label: "OpenRouter" });
+  }
+  if (!attempts.length) throw new Error("No model provider key configured");
   const steps = [];
-  let usedModel = candidates[0];
-  for (const candidate of candidates) {
+  for (const attempt of attempts) {
     try {
+      steps.push(`Trying ${attempt.label} ${attempt.model}`);
       const messages = [
         { role: "system", content: system + "\n\nYou are an agent. Use the provided tools when they help; otherwise answer directly and concisely." },
         { role: "user", content: prompt }
       ];
       for (let round = 0; round < 4; round += 1) {
-        const res = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
+        const res = await fetch(`${attempt.base}/chat/completions`, {
           method: "POST",
           headers: {
             "content-type": "application/json",
-            authorization: `Bearer ${orKey}`,
+            authorization: `Bearer ${attempt.key}`,
             "HTTP-Referer": "https://app.fsmarketing.pro",
             "X-Title": "FS Marketing"
           },
-          body: JSON.stringify({ model: candidate, messages, tools: AGENT_TOOLS, tool_choice: "auto" })
+          body: JSON.stringify({ model: attempt.model, messages, tools: AGENT_TOOLS, tool_choice: "auto" })
         });
-        if (!res.ok) throw new Error(`OpenRouter ${candidate} error ${res.status}: ${(await res.text()).slice(0, 160)}`);
+        if (!res.ok) throw new Error(`${attempt.label} ${attempt.model} error ${res.status}: ${(await res.text()).slice(0, 160)}`);
         const data = await res.json();
         const msg = data?.choices?.[0]?.message;
         if (!msg) throw new Error("Empty completion");
@@ -511,12 +521,11 @@ async function runAgentLoop(env, { system, prompt, model }) {
           messages.push({ role: "user", content: `Tool ${parsed.name} returned: ${String(result)}. Now answer the user's request directly without more tool markup.` });
           continue;
         }
-        usedModel = data?.model || candidate;
-        return { text: content.replace(/<\/?tool_call>/g, "").replace(/<\/?function_call>/g, "").replace(/<\/?function_args>/g, "").replace(/<\/?function_calls>/g, "").replace(/<\/?invoke[^>]*>/g, "").replace(/<\/?parameter[^>]*>/g, "").trim(), model: usedModel, steps };
+        return { text: content.replace(/<\/?tool_call>/g, "").replace(/<\/?function_call>/g, "").replace(/<\/?function_args>/g, "").replace(/<\/?function_calls>/g, "").replace(/<\/?invoke[^>]*>/g, "").replace(/<\/?parameter[^>]*>/g, "").trim(), model: data?.model || attempt.model, steps };
       }
-      return { text: "I stopped after several tool steps without a final answer.", model: candidate, steps };
+      return { text: "I stopped after several tool steps without a final answer.", model: attempt.model, steps };
     } catch (error) {
-      steps.push(`Model ${candidate} failed: ${String(error?.message || error).slice(0, 140)}`);
+      steps.push(`${attempt.label} ${attempt.model} failed: ${String(error?.message || error).slice(0, 140)}`);
     }
   }
   throw new Error(`Agent loop failed: ${steps.slice(-2).join(" | ")}`);
@@ -696,7 +705,7 @@ export async function handleSpaApi(request, env, ctx) {
       return { id, provider: route.provider, available };
     });
     const freeModels = await openRouterFreeModels(env);
-    return json({ ok: true, default: "Auto", models, freeModels });
+    return json({ ok: true, default: "Auto", agent: "v2", models, freeModels });
   }
 
   if (path === "/api/rea/blueprint" && method === "GET") {
@@ -744,7 +753,7 @@ export async function handleSpaApi(request, env, ctx) {
       };
       let text;
       const agentSteps = [];
-      if (openRouter) {
+      if (openRouter || requested === "Auto" || openRouterKey(env)) {
         const result = await runAgentLoop(env, { ...input, model: route.defaultModel || "" });
         text = result.text;
         model = result.model;
@@ -796,7 +805,7 @@ export async function handleSpaApi(request, env, ctx) {
     try {
       let text;
       let usedModel = providerModel(env, route);
-      if (openRouter) {
+      if (openRouter || requested === "Auto" || openRouterKey(env)) {
         const result = await callOpenRouterRotating(env, { prompt }, route.defaultModel || "");
         text = result.text;
         usedModel = result.model;
