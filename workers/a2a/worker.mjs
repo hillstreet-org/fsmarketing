@@ -72,13 +72,17 @@ async function audit(kv, entry) {
   await kv.put(key, JSON.stringify({ at: new Date().toISOString(), ...entry }), { expirationTtl: AUDIT_TTL });
 }
 
-async function listAudit(kv, limit = 50) {
+async function listAudit(kv, limit = 50, { taskId = null } = {}) {
   const listed = await kv.list({ prefix: "audit:", limit: 1000 });
-  const keys = listed.keys.slice(-limit).reverse();
+  const keys = listed.keys.slice(-(taskId ? 1000 : limit)).reverse();
   const out = [];
   for (const key of keys) {
     const raw = await kv.get(key.name);
-    if (raw) out.push(JSON.parse(raw));
+    if (!raw) continue;
+    const entry = JSON.parse(raw);
+    if (taskId && entry.taskId !== taskId) continue;
+    out.push(entry);
+    if (out.length >= limit) break;
   }
   return out;
 }
@@ -388,7 +392,9 @@ export default {
       if (!env.A2A_TOKEN || supplied !== env.A2A_TOKEN) {
         return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
       }
-      const entries = await listAudit(env.A2A_TASKS, Math.min(Number(url.searchParams.get("limit")) || 50, 200));
+      const entries = await listAudit(env.A2A_TASKS, Math.min(Number(url.searchParams.get("limit")) || 50, 200), {
+        taskId: url.searchParams.get("taskId") || null,
+      });
       return new Response(JSON.stringify({ count: entries.length, entries }, null, 1), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -423,9 +429,21 @@ export default {
     const response = await handler(forwarded);
 
     if (path === "/a2a") {
+      // Attach the task id so /a2a/audit?taskId=... returns a per-task trail.
+      let taskId = null;
+      const contentType = response.headers.get("content-type") || "";
+      if (contentType.includes("application/json")) {
+        try {
+          const payload = await response.clone().json();
+          taskId = payload?.result?.task?.id || payload?.result?.taskId || null;
+        } catch {
+          taskId = null;
+        }
+      }
       await audit(env.A2A_TASKS, {
         type: "rpc",
         method,
+        taskId,
         status: response.status,
         elapsedMs: Date.now() - started,
         ip: request.headers.get("cf-connecting-ip") || null,

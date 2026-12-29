@@ -190,21 +190,39 @@ await check("T08 unknown method returns MethodNotFound", async () => {
   assert.equal(error?.code, ERROR_CODES.METHOD_NOT_FOUND);
 });
 
-await check("T09 GetExtendedAgentCard and push notification config are rejected as unsupported", async () => {
+await check("T09 GetExtendedAgentCard is unsupported; push notification configs can be set, read and deleted", async () => {
   let extended;
-  let push;
   try {
     await client.rpc("GetExtendedAgentCard", {});
   } catch (caught) {
     extended = caught;
   }
-  try {
-    await client.rpc("CreateTaskPushNotificationConfig", {});
-  } catch (caught) {
-    push = caught;
-  }
   assert.equal(extended?.code, ERROR_CODES.EXTENDED_CARD_NOT_CONFIGURED);
-  assert.equal(push?.code, ERROR_CODES.PUSH_NOT_SUPPORTED);
+
+  let invalid;
+  try {
+    await client.rpc("tasks/pushNotificationConfig/set", {});
+  } catch (caught) {
+    invalid = caught;
+  }
+  assert.equal(invalid?.code, ERROR_CODES.INVALID_PARAMS);
+
+  const taskId = "push-config-test";
+  const saved = await client.rpc("tasks/pushNotificationConfig/set", {
+    taskId,
+    pushNotificationConfig: { url: "http://127.0.0.1:9/hook", token: "t" },
+  });
+  assert.equal(saved?.pushNotificationConfig?.url, "http://127.0.0.1:9/hook");
+  const got = await client.rpc("tasks/pushNotificationConfig/get", { taskId });
+  assert.equal(got?.pushNotificationConfig?.url, "http://127.0.0.1:9/hook");
+  await client.rpc("tasks/pushNotificationConfig/delete", { taskId });
+  let after;
+  try {
+    await client.rpc("tasks/pushNotificationConfig/get", { taskId });
+  } catch (caught) {
+    after = caught;
+  }
+  assert.equal(after?.code, ERROR_CODES.TASK_NOT_FOUND);
 });
 
 await check("T10 idempotency key prevents duplicate task creation", async () => {
