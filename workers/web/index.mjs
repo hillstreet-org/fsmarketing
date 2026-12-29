@@ -9,11 +9,12 @@
  *   auth.fsmarketing.pro   redirects to the Clerk hosted sign-in / sign-up pages
  *   oauth.fsmarketing.pro  OAuth/OIDC discovery + authorize redirect to Clerk
  *   cdn.fsmarketing.pro    public media delivery from R2 (media/ and public/ prefixes only)
+ *   agenthub.fsmarketing.pro 302 -> https://app.fsmarketing.pro/agenthub (Agent Hub mirror)
  *
  * Every hostname exposes /health, /live, /ready and /version.
  */
 const SERVICE = "fsmarketing-web";
-const VERSION = "2.0.0";
+const VERSION = "2.1.0";
 const CANONICAL_HOST = "fsmarketing.pro";
 const REDIRECT_HOSTS = new Set(["www.fsmarketing.pro"]);
 const CLERK_ACCOUNTS = "https://accounts.fsmarketing.pro";
@@ -41,6 +42,7 @@ function endpoints(host) {
     cdn: "https://cdn.fsmarketing.pro",
     auth: "https://auth.fsmarketing.pro",
     oauth: "https://oauth.fsmarketing.pro",
+    agenthub: "https://agenthub.fsmarketing.pro",
   };
 }
 
@@ -124,7 +126,17 @@ export default {
         version: VERSION,
         standard: "HillStreet Domain Architecture v1.0.0",
         host,
-        roles: ["www-redirect", "admin", "auth", "oauth", "cdn"],
+        roles: ["www-redirect", "admin", "auth", "oauth", "cdn", "agenthub"],
+      });
+    }
+
+    // ---- agenthub.fsmarketing.pro ----------------------------------------
+    if (host === "agenthub.fsmarketing.pro") {
+      const target = new URL("/?view=agenthub", "https://app.fsmarketing.pro");
+      if (url.search) target.search = `${target.search}&${url.search.replace(/^\?/, "")}`;
+      return new Response(null, {
+        status: 302,
+        headers: { location: target.toString(), "x-served-by": SERVICE, "cache-control": "public, max-age=300" },
       });
     }
 
@@ -157,6 +169,26 @@ export default {
         const doc = await oauthDiscovery();
         return json(doc, 200, { "cache-control": "public, max-age=300" });
       }
+      if (path === "/") {
+        return json(
+          {
+            service: SERVICE,
+            role: "oauth",
+            provider: CLERK_ISSUER,
+            discovery: [
+              "https://oauth.fsmarketing.pro/.well-known/oauth-authorization-server",
+              "https://oauth.fsmarketing.pro/.well-known/openid-configuration",
+            ],
+            authorize: "https://oauth.fsmarketing.pro/authorize",
+            token: `${CLERK_ISSUER}/oauth/token`,
+            jwks: `${CLERK_ISSUER}/.well-known/jwks.json`,
+            protectedResource: "https://mcp.fsmarketing.pro/.well-known/oauth-protected-resource/mcp",
+            note: "Token exchange stays on the provider (https://clerk.fsmarketing.pro/oauth/token).",
+          },
+          200,
+          { "cache-control": "public, max-age=300" }
+        );
+      }
       if (path === "/authorize" || path === "/oauth/authorize") {
         return Response.redirect(`${CLERK_ISSUER}/oauth/authorize${url.search}`, 302);
       }
@@ -179,7 +211,20 @@ export default {
         return json({ error: "method_not_allowed" }, 405, { allow: "GET, HEAD" });
       }
       const key = decodeURIComponent(path.replace(/^\/+/, ""));
-      if (!key) return json({ error: "not_found", service: SERVICE, role: "cdn" }, 404);
+      if (!key) {
+        return json(
+          {
+            service: SERVICE,
+            role: "cdn",
+            storage: "r2:fsmarketing-media",
+            publicPrefixes: CDN_PREFIXES,
+            usage: "https://cdn.fsmarketing.pro/media/<path> or https://cdn.fsmarketing.pro/public/<path>",
+            cacheControl: "public, max-age=31536000, immutable",
+          },
+          200,
+          { "cache-control": "public, max-age=300" }
+        );
+      }
       if (!CDN_PREFIXES.some((prefix) => key.startsWith(prefix))) {
         // Webhook archives (events/*) and every non-public key are never exposed.
         return json({ error: "not_found", service: SERVICE, role: "cdn" }, 404);

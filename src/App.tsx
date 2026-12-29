@@ -107,9 +107,29 @@ function loadLocalWorkspace(): WorkspaceState {
 export default function App() {
   const [state, setState] = useState<WorkspaceState>(loadLocalWorkspace);
   const [hydrated, setHydrated] = useState(false);
-  const [activeSection, setActiveSection] = useState<NavSection>(() =>
-    typeof window !== 'undefined' && window.location.pathname.startsWith('/help') ? 'docs' : 'new-task',
-  );
+  const [activeSection, setActiveSection] = useState<NavSection>(() => {
+    if (typeof window === 'undefined') return 'new-task';
+    const path = window.location.pathname;
+    if (path.startsWith('/help')) return 'docs';
+    const known: NavSection[] = [
+      'agents',
+      'plugins',
+      'messages',
+      'design',
+      'sourcing',
+      'knowledge',
+      'channels',
+      'trade-tools',
+      'tutorials',
+      'agenthub',
+      'docs',
+    ];
+    const fromPath = path.replace(/^\/+/, '').split('/')[0] as NavSection;
+    if (known.includes(fromPath)) return fromPath;
+    const view = new URLSearchParams(window.location.search).get('view') as NavSection | null;
+    if (view && known.includes(view)) return view;
+    return 'new-task';
+  });
   const [pluginsSubTab, setPluginsSubTab] = useState<PluginsSubTab>('plugins');
   const [tradeToolTab, setTradeToolTab] = useState<TradeToolTab>('cbm');
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);

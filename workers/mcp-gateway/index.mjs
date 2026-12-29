@@ -2,9 +2,51 @@ const DEFAULT_ISSUER = "https://clerk.fsmarketing.pro";
 const DEFAULT_RESOURCE = "https://mcp.fsmarketing.pro/mcp";
 const METADATA_PATH = "/.well-known/oauth-protected-resource/mcp";
 const LEGACY_METADATA_PATH = "/.well-known/oauth-protected-resource";
+const AS_METADATA_PATHS = new Set([
+  "/.well-known/oauth-authorization-server",
+  "/.well-known/oauth-authorization-server/mcp",
+  "/.well-known/openid-configuration",
+]);
 const JWKS_CACHE_TTL_MS = 5 * 60 * 1000;
 const ALLOWED_MCP_METHODS = new Set(["GET", "POST", "DELETE"]);
 const jwksCache = new Map();
+const asMetadataCache = new Map();
+
+// Authorization-server metadata for this resource. Served from the MCP host so
+// clients that discover /.well-known/oauth-authorization-server on the resource
+// origin get the Clerk issuer document (cached, with a static fallback).
+async function authorizationServerMetadata(env) {
+  const { issuer } = settings(env);
+  const cached = asMetadataCache.get(issuer);
+  if (cached && cached.expiresAt > Date.now()) return cached.doc;
+
+  const fallback = {
+    issuer,
+    authorization_endpoint: `${issuer}/oauth/authorize`,
+    token_endpoint: `${issuer}/oauth/token`,
+    revocation_endpoint: `${issuer}/oauth/token/revoke`,
+    registration_endpoint: `${issuer}/oauth/register`,
+    jwks_uri: `${issuer}/.well-known/jwks.json`,
+    response_types_supported: ["code"],
+    grant_types_supported: ["authorization_code", "refresh_token"],
+    code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: ["client_secret_basic", "none", "client_secret_post"],
+  };
+
+  try {
+    const fetcher = env.JWKS_FETCH || fetch;
+    const response = await fetcher(`${issuer}/.well-known/oauth-authorization-server`, {
+      headers: { accept: "application/json" },
+    });
+    if (!response.ok) return fallback;
+    const doc = await response.json();
+    if (!doc || typeof doc !== "object" || !doc.issuer) return fallback;
+    asMetadataCache.set(issuer, { doc, expiresAt: Date.now() + JWKS_CACHE_TTL_MS });
+    return doc;
+  } catch {
+    return fallback;
+  }
+}
 
 function json(body, status = 200, headers = {}) {
   return new Response(JSON.stringify(body), {
@@ -166,6 +208,7 @@ export default {
     const url = new URL(request.url);
 
     const isMetadataPath = url.pathname === METADATA_PATH || url.pathname === LEGACY_METADATA_PATH;
+    const isAsMetadataPath = AS_METADATA_PATHS.has(url.pathname);
     const isMcpPath = url.pathname === "/mcp";
 
     // Operational probes (HillStreet Domain Architecture v1.0.0). They are
@@ -197,11 +240,17 @@ export default {
       return json(
         {
           service: "fsmarketing-mcp",
-          version: "1.1.0",
+          version: "1.2.0",
           standard: "HillStreet Domain Architecture v1.0.0",
           environment: env.APP_ENV || "production",
           mcp: { endpoint: settings(env).resource, transport: "streamable-http" },
-          endpoints: { health: "/health", ready: "/ready", version: "/version", metadata: METADATA_PATH },
+          endpoints: {
+            health: "/health",
+            ready: "/ready",
+            version: "/version",
+            metadata: METADATA_PATH,
+            authorizationServerMetadata: "/.well-known/oauth-authorization-server",
+          },
         },
         200,
         corsHeaders(),
@@ -211,6 +260,19 @@ export default {
     if (request.method === "OPTIONS") {
       if (!isMcpPath) return json({ error: "not_found" }, 404, corsHeaders());
       return new Response(null, { status: 204, headers: corsHeaders() });
+    }
+
+    if (isAsMetadataPath) {
+      if (request.method !== "GET") {
+        return json({ error: "method_not_allowed" }, 405, {
+          ...corsHeaders(),
+          allow: "GET, OPTIONS",
+        });
+      }
+      return json(await authorizationServerMetadata(env), 200, {
+        ...corsHeaders(),
+        "cache-control": "public, max-age=300",
+      });
     }
 
     if (isMetadataPath) {
