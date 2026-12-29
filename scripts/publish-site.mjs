@@ -1,15 +1,15 @@
-// Publish the built SPA bundle to R2 so the API worker serves it from `site/`.
+// Publish the built SPA bundle to R2 so the API worker serves it from `site/`,
+// then prune stale hashed assets that the new build no longer references.
 //
-// Usage: node scripts/publish-site.mjs --dir dist --prefix site [--bucket fsmarketing-os] [--dry-run]
+// Usage: node scripts/publish-site.mjs --dir dist --prefix site [--bucket fsmarketing-os] [--dry-run] [--no-prune]
 //
-// Requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the environment
-// (or a logged-in wrangler). Every file is uploaded with its content type; the
-// object key is `<prefix>/<relative path>` — e.g. dist/assets/main-abc.js becomes
-// site/assets/main-abc.js, and dist/index.html becomes site/index.html, which is
-// what workers/api/entry.mjs reads for the app host.
-import { readdirSync, statSync } from "node:fs";
+// Uses the Cloudflare REST API directly (no wrangler binary needed):
+//   PUT    /accounts/{account}/r2/buckets/{bucket}/objects/{key}
+//   GET    /accounts/{account}/r2/buckets/{bucket}/objects?prefix=...
+//   DELETE /accounts/{account}/r2/buckets/{bucket}/objects/{key}
+// Requires CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, extname, sep } from "node:path";
-import { spawnSync } from "node:child_process";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -20,6 +20,14 @@ const dir = flag("dir", "dist");
 const prefix = flag("prefix", "site").replace(/^\/+|\/+$/g, "");
 const bucket = flag("bucket", process.env.R2_BUCKET || "fsmarketing-os");
 const dryRun = args.includes("--dry-run");
+const prune = !args.includes("--no-prune");
+const token = process.env.CLOUDFLARE_API_TOKEN || "";
+const account = process.env.CLOUDFLARE_ACCOUNT_ID || "";
+
+if (!token || !account) {
+  console.error("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required");
+  process.exit(2);
+}
 
 const TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -39,6 +47,13 @@ const TYPES = {
   ".woff2": "font/woff2",
 };
 
+const encodeKey = (key) => key.split("/").map(encodeURIComponent).join("/");
+const r2 = (pathname, init = {}) =>
+  fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/r2/buckets/${bucket}${pathname}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${token}`, ...(init.headers || {}) },
+  });
+
 function walk(root, base = root) {
   const out = [];
   for (const entry of readdirSync(root)) {
@@ -51,41 +66,79 @@ function walk(root, base = root) {
   return out;
 }
 
-function put(key, file, contentType) {
-  const target = `${bucket}/${key}`;
-  const base = ["r2", "object", "put", target, "--file", file, "--content-type", contentType];
-  // wrangler v4 needs --remote for R2 writes; older builds reject the flag.
-  let result = spawnSync("wrangler", [...base, "--remote"], { encoding: "utf8" });
-  if (result.status !== 0 && /unknown|unexpected/i.test(`${result.stderr}${result.stdout}`)) {
-    result = spawnSync("wrangler", base, { encoding: "utf8" });
+async function listRemoteKeys() {
+  const keys = [];
+  let cursor = null;
+  for (;;) {
+    const query = `prefix=${encodeURIComponent(`${prefix}/`)}&per_page=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
+    const response = await r2(`/objects?${query}`);
+    if (!response.ok) throw new Error(`list failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    const payload = await response.json();
+    const items = payload.result || [];
+    keys.push(...items.map((item) => item.key));
+    cursor = payload.result_info?.cursor || null;
+    if (!cursor || items.length === 0) break;
   }
-  return result;
+  return keys;
 }
 
 const files = walk(dir);
-let uploaded = 0;
 const failures = [];
+let uploaded = 0;
+
 for (const { full, rel } of files) {
   const key = `${prefix}/${rel}`;
   const contentType = TYPES[extname(rel).toLowerCase()] || "application/octet-stream";
   if (dryRun) {
-    console.log(`[dry-run] ${key} <- ${full} (${contentType})`);
     uploaded += 1;
     continue;
   }
-  const result = put(key, full, contentType);
-  if (result.status === 0) {
-    uploaded += 1;
-  } else {
-    failures.push({ key, status: result.status, error: `${result.stderr || result.stdout}`.trim().slice(0, 300) });
+  const response = await r2(`/objects/${encodeKey(key)}`, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: readFileSync(full),
+  });
+  if (response.ok) uploaded += 1;
+  else failures.push({ key, status: response.status, error: (await response.text()).slice(0, 200) });
+}
+
+let stale = [];
+let removed = 0;
+const removeFailures = [];
+if (prune && failures.length === 0) {
+  const keep = new Set(files.map(({ rel }) => `${prefix}/${rel}`));
+  const remote = await listRemoteKeys();
+  // Only hashed build output under assets/ is pruned; anything else in the
+  // bucket (site/index.html, site/landing.html, ...) is always part of a build.
+  stale = remote.filter((key) => !keep.has(key) && key.startsWith(`${prefix}/assets/`));
+  for (const key of stale) {
+    if (dryRun) {
+      removed += 1;
+      continue;
+    }
+    const response = await r2(`/objects/${encodeKey(key)}`, { method: "DELETE" });
+    if (response.ok) removed += 1;
+    else removeFailures.push({ key, status: response.status });
   }
 }
 
 console.log(
   JSON.stringify(
-    { bucket, prefix, dir, files: files.length, uploaded, failed: failures.length, failures: failures.slice(0, 5) },
+    {
+      bucket,
+      prefix,
+      dir,
+      files: files.length,
+      uploaded,
+      failed: failures.length,
+      failures: failures.slice(0, 5),
+      staleFound: stale.length,
+      staleRemoved: removed,
+      removeFailures: removeFailures.slice(0, 5),
+      dryRun,
+    },
     null,
     2,
   ),
 );
-process.exit(failures.length ? 1 : 0);
+process.exit(failures.length || removeFailures.length ? 1 : 0);
