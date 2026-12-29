@@ -274,15 +274,42 @@ await check("T14 a second loop run is a no-op (resumable, no duplicate dispatch)
   assert.equal(state.status, "done");
 });
 
-await check("T15 mission state passes the autopilot check_state.py validator", async () => {
-  const missionDir = join(work, "mission");
-  const script = "/home/accio/accounts/common/agents/MID-64commonU1798477-E7C269-1307-B635B5/agent-core/skills/autopilot-mission/scripts/check_state.py";
-  const output = execFileSync("python3", [script, join(missionDir, "state.json")], { encoding: "utf8" });
-  const report = JSON.parse(output);
-  assert.equal(report.status, "done");
-  assert.equal(report.completion_recorded, true);
-});
+await check("T15 mission state satisfies the autopilot state contract", async () => {
+  const state = JSON.parse(readFileSync(join(work, "mission", "state.json"), "utf8"));
+  const statuses = new Set(["fresh", "idle", "running", "interrupted", "escalated", "paused", "done", "aborted"]);
+  const results = new Set([null, "progress", "no_candidate", "no_change", "blocked", "failed", "goal_verified"]);
+  assert.equal(state.schema_version, 1);
+  assert.ok(statuses.has(state.status), `unexpected status ${state.status}`);
+  assert.ok(results.has(state.last_result ?? null), `unexpected last_result ${state.last_result}`);
+  assert.ok(Array.isArray(state.criteria) && state.criteria.length > 0, "criteria must be a non-empty array");
+  assert.equal(new Set(state.criteria).size, state.criteria.length, "duplicate criterion ids");
+  const verdicts = new Map();
+  for (const record of state.verification) {
+    assert.ok(state.criteria.includes(record.criterion), `unknown criterion ${record.criterion}`);
+    assert.ok(!verdicts.has(record.criterion), `duplicate verification for ${record.criterion}`);
+    assert.ok(["pass", "fail", "unverified"].includes(record.outcome), `bad outcome ${record.outcome}`);
+    if (record.outcome === "pass") {
+      for (const key of ["method", "target_version", "evidence"]) {
+        assert.ok(typeof record[key] === "string" && record[key].trim().length > 0, `passing verification needs ${key}`);
+      }
+    }
+    verdicts.set(record.criterion, record.outcome);
+  }
+  const allPass = state.criteria.every((criterion) => verdicts.get(criterion) === "pass");
+  assert.equal(state.status, "done");
+  assert.equal(state.last_result, "goal_verified");
+  assert.ok(allPass, "goal_verified requires passing evidence for every criterion");
+  assert.ok(typeof state.mission_id === "string" && state.mission_id.length > 0, "started mission needs mission_id");
 
+  // Optional cross-check with the autopilot-mission validator when it is present
+  // locally; CI has no agent-core directory, so it is not required.
+  const script = process.env.CHECK_STATE_SCRIPT || "/home/accio/accounts/common/agents/MID-64commonU1798477-E7C269-1307-B635B5/agent-core/skills/autopilot-mission/scripts/check_state.py";
+  if (existsSync(script)) {
+    const report = JSON.parse(execFileSync("python3", [script, join(work, "mission", "state.json")], { encoding: "utf8" }));
+    assert.equal(report.status, "done");
+    assert.equal(report.completion_recorded, true);
+  }
+});
 await a2a.close();
 await gateway.close();
 
