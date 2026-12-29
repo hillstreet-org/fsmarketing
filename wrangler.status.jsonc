@@ -1,0 +1,18 @@
+// fsmarketing-status — HillStreet standard status hostname (status.fsmarketing.pro).
+// Self-contained Worker: probes each public service endpoint per request and renders
+// an HTML status page plus JSON at /api/status and /status.json.
+// Zone route is used because workers/domains POST is unavailable (405 code 10405)
+// in this account; the proxied AAAA records for status.fsmarketing.pro already exist.
+{
+  "name": "fsmarketing-status",
+  "main": "workers/status/index.mjs",
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "status.fsmarketing.pro/*", "zone_name": "fsmarketing.pro" }
+  ],
+  "vars": {
+    "APP_ENV": "production"
+  }
+}

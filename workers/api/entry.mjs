@@ -162,6 +162,9 @@ function openapi(env) {
       "/openapi.json": {
         get: { summary: "OpenAPI document", operationId: "getOpenapi", security: [], responses: { 200: { description: "OpenAPI 3.1 document" } } }
       },
+      "/v1/auth": {
+        get: { summary: "Authentication discovery (Clerk OIDC metadata, token types)", operationId: "getAuth", security: [], responses: { 200: { description: "Auth metadata" } } }
+      },
       "/v1/products": {
         get: { summary: "List products", operationId: "listProducts", security, parameters: [listParams[0], listParams[1]], responses: { 200: { description: "Product collection" }, 401: { description: "Unauthenticated", content: { "application/json": { schema: err } } } } },
         post: { summary: "Create product", operationId: "createProduct", security, responses: { 201: { description: "Created" }, 422: { description: "Validation error", content: { "application/json": { schema: err } } } } }
@@ -239,6 +242,7 @@ th{color:#8d96a5;font-weight:600}a{color:#7cc4ff;text-decoration:none}a:hover{te
 </table>
 <h2>Resources</h2>
 <table><tr><th>Resource</th><th>Methods</th></tr>
+<tr><td><code>/v1/auth</code></td><td>GET</td></tr>
 <tr><td><code>/v1/products</code>, <code>/v1/products/{id}</code></td><td>GET, POST, PATCH, DELETE</td></tr>
 <tr><td><code>/v1/jobs</code>, <code>/v1/jobs/{id}</code></td><td>GET, POST</td></tr>
 <tr><td><code>/v1/videos</code>, <code>/v1/videos/{id}</code></td><td>GET, POST</td></tr>
@@ -254,6 +258,53 @@ th{color:#8d96a5;font-weight:600}a{color:#7cc4ff;text-decoration:none}a:hover{te
 <ul><li>Resource identifiers are opaque strings.</li><li>Collections accept <code>limit</code> (1–100) and <code>cursor</code>; responses return <code>next_cursor</code>.</li><li>Validation failures return <code>422</code> with <code>{"error":"…"}</code>; missing resources return <code>404</code>.</li><li>CORS is restricted to an explicit origin allowlist.</li></ul>
 <p>Related services: <a href="https://mcp.fsmarketing.pro/health">mcp.fsmarketing.pro</a> · <a href="https://hooks.fsmarketing.pro/health">hooks.fsmarketing.pro</a>.</p>
 </main></body></html>`;
+}
+
+async function authInfo(env) {
+  const issuer = (env.CLERK_ISSUER || "https://clerk.fsmarketing.pro").replace(/\/$/, "");
+  const info = {
+    service: SERVICE,
+    environment: env.APP_ENV || "unknown",
+    authentication: {
+      provider: "clerk",
+      issuer,
+      jwks_uri: `${issuer}/.well-known/jwks.json`,
+      discovery: `${issuer}/.well-known/openid-configuration`,
+      header: "Authorization: Bearer <token>",
+      token_types: [
+        { type: "clerk_session_jwt", format: "RS256 JWT issued by Clerk", use: "end-user requests" },
+        { type: "agent_token", format: "fsm_... token created via /v1/agent-tokens", use: "machine / agent requests" }
+      ]
+    },
+    mcp: {
+      resource: "https://mcp.fsmarketing.pro/mcp",
+      metadata: "https://mcp.fsmarketing.pro/.well-known/oauth-protected-resource/mcp"
+    },
+    oidc: null
+  };
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2000);
+    const response = await fetch(`${issuer}/.well-known/openid-configuration`, {
+      signal: controller.signal,
+      headers: { accept: "application/json" }
+    });
+    clearTimeout(timer);
+    if (response.ok) {
+      const doc = await response.json();
+      info.oidc = {
+        authorization_endpoint: doc.authorization_endpoint,
+        token_endpoint: doc.token_endpoint,
+        userinfo_endpoint: doc.userinfo_endpoint,
+        revocation_endpoint: doc.revocation_endpoint,
+        jwks_uri: doc.jwks_uri,
+        scopes_supported: doc.scopes_supported
+      };
+    }
+  } catch {
+    // discovery is best-effort; static fields above are always returned
+  }
+  return info;
 }
 
 const worker = {
@@ -296,6 +347,17 @@ const worker = {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" }
       });
+    }
+
+    // GET /v1/auth — authentication discovery (identity lives at https://clerk.fsmarketing.pro).
+    // The backend does not implement /v1/auth, so the standard surface answers here with the
+    // provider metadata taken from Clerk's OIDC discovery document (live, cached 5 min).
+    if (method === "GET" && pathname === "/v1/auth") {
+      const authResponse = json(await authInfo(env), 200, {
+        "cache-control": "public, max-age=300",
+        "x-fsmarketing-api-version": API_VERSION
+      });
+      return withCors(authResponse, origin);
     }
 
     if (pathname === "/v1" || pathname.startsWith("/v1/")) {
