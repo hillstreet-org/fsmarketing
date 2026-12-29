@@ -71,6 +71,18 @@ Deployed as Worker `fsmarketing-a2a` on 2026-12-29 with routes `mcp.fsmarketing.
 | `POST /a2a` | JSON-RPC + SSE, bearer protected |
 | `GET /a2a/audit` | last audit entries, bearer protected |
 | `POST /a2a/cycle` | run one autopilot cycle now, bearer protected |
-| `POST/GET /a2a/scheduler/{arm,status}` | arm/read the Durable Object alarm |
+| `GET /a2a/summary` | last per-cycle mission summary, bearer protected |
+| `POST /a2a/push-retry` | drain due push retries now, bearer protected |
+| `POST /a2a/prune` | run the retention sweep now, bearer protected |
+| `POST/GET /a2a/scheduler/{arm,status}` | arm/read the Durable Object alarm; `status` includes the last mission summary |
 
 The account's Workers Free plan allows five cron triggers and all five are in use by other scripts, so the loop is driven by a Durable Object alarm (`AutopilotScheduler`) that re-arms after every cycle; `/a2a/scheduler/arm?everyMs=900000` sets the 15-minute steady state.
+
+### Push retries, retention and mission summary
+
+- **Push delivery.** A terminal-state notification is POSTed once inline. A non-2xx response or a network error queues the job under `pushq:<dueAtMs>:<taskId>` and retries on the ladder 1m → 5m → 15m → 60m (four retries, five attempts in total). After the fifth failed attempt the job moves to `pushdlq:<atMs>:<taskId>` (30-day TTL) and raises the `a2a_push_dead_letter` alert. `PUSH_MAX_ATTEMPTS` overrides the attempt ceiling.
+- **Retry drain.** `runPushRetries()` runs at the start of every autopilot cycle, including no-op cycles, and can be triggered with `POST /a2a/push-retry`.
+- **Retention.** `pruneOldData()` deletes `audit:`, `alert:`, `journal:`, `pushdlq:` and `push:received:` KV rows older than 30 days plus D1 rows in `a2a_rate_limits` and `autopilot_alerts` past the same cutoff. It runs at most once every 24 hours (`prune:last`) at the start of a cycle, capped at 500 KV keys per sweep.
+- **Mission summary.** Each cycle writes `mission:summary` (cycle number, status, result, steps passed/total/remaining, smoke result, push-retry and prune counts, dispatched steps, elapsed ms). It is returned by `GET /a2a/summary` and embedded in `/a2a/scheduler/status`.
+- **Alert fan-out.** Besides `ALERT_WEBHOOK_URL` (our own `/api/alerts/autopilot`), alerts can fan out to `ALERT_SLACK_WEBHOOK_URL` (Slack `{"text": ...}` shape) and to a comma-separated `ALERT_FORWARD_URLS` list. Each forward is audited as `alert_forwarded` / `alert_forward_failed`.
+- **Offline proof.** `node workers/a2a/ops.e2e.mjs` covers the retry ladder, dead-lettering, retention sweep, cycle summary and the scheduler status payload.

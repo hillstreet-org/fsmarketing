@@ -214,7 +214,7 @@ function resolveSkill(card, params, message) {
   return null;
 }
 
-export function createA2AHandler({ card, store, execute, authToken, now = () => new Date().toISOString(), pushStore = null, onEvent = null }) {
+export function createA2AHandler({ card, store, execute, authToken, now = () => new Date().toISOString(), pushStore = null, onEvent = null, pushSender = null }) {
   const memPush = new Map();
   async function pushSet(taskId, cfg) {
     if (pushStore?.put) await pushStore.put(taskId, cfg);
@@ -234,17 +234,33 @@ export function createA2AHandler({ card, store, execute, authToken, now = () => 
       if (!cfg?.url) return;
       const headers = { "content-type": "application/json", "x-a2a-notification": "task-status" };
       if (cfg.token) headers.authorization = `Bearer ${cfg.token}`;
+      const payload = {
+        taskId: task.id,
+        contextId: task.contextId,
+        state: task.status.state,
+        status: task.status,
+        artifacts: task.artifacts || [],
+        timestamp: now(),
+      };
+      // A host may supply its own sender (e.g. to queue retries and dead-letter
+      // failures). Without one the notification is a single best-effort POST.
+      if (pushSender) {
+        const outcome = (await pushSender({ taskId: task.id, url: cfg.url, token: cfg.token || null, payload })) || {};
+        if (outcome.queued) {
+          task.metadata = { ...(task.metadata || {}), pushQueuedAt: now(), pushAttempts: outcome.attempts ?? 1 };
+          await store.put(task);
+          onEvent?.({ type: "push_queued", taskId: task.id, url: cfg.url, attempts: outcome.attempts ?? 1, status: outcome.status ?? null });
+          return;
+        }
+        task.metadata = { ...(task.metadata || {}), pushDeliveredAt: now(), pushStatus: outcome.status ?? null };
+        await store.put(task);
+        onEvent?.({ type: "push", taskId: task.id, url: cfg.url, status: outcome.status ?? null });
+        return;
+      }
       const response = await fetch(cfg.url, {
         method: "POST",
         headers,
-        body: JSON.stringify({
-          taskId: task.id,
-          contextId: task.contextId,
-          state: task.status.state,
-          status: task.status,
-          artifacts: task.artifacts || [],
-          timestamp: now(),
-        }),
+        body: JSON.stringify(payload),
       });
       task.metadata = { ...(task.metadata || {}), pushDeliveredAt: now(), pushStatus: response.status };
       await store.put(task);

@@ -22,6 +22,16 @@ import { createMcpExecutor } from "./lib/skills.mjs";
 
 const RPC_URL = "https://app.fsmarketing.pro/api/mcp/rpc";
 const AUDIT_TTL = 60 * 60 * 24 * 30;
+// Push delivery retry ladder: one immediate attempt, then four retries spaced
+// 1m / 5m / 15m / 60m before the notification is dead-lettered.
+const PUSH_BACKOFF_MS = [60_000, 300_000, 900_000, 3_600_000];
+const PUSH_MAX_ATTEMPTS = 5;
+const PUSH_DLQ_TTL = 60 * 60 * 24 * 30;
+// Retention for audit/alert/rate-limit rows and the interval between sweeps.
+const RETENTION_DAYS = 30;
+const PRUNE_INTERVAL_MS = 60 * 60 * 24 * 1000;
+const PRUNE_MAX_KEYS = 500;
+const TIMESTAMPED_PREFIXES = ["audit:", "alert:", "journal:", "pushdlq:", "push:received:"];
 
 function createKvStore(kv) {
   return {
@@ -110,6 +120,28 @@ async function raiseAlert(env, kind, detail) {
         await fetch(target.toString(), init);
       }
     }
+    // Extra fan-out targets: Slack incoming webhooks or any JSON endpoint.
+    // ALERT_SLACK_WEBHOOK_URL expects Slack's {"text": "..."} shape; entries in
+    // ALERT_FORWARD_URLS (comma separated) receive the full alert record.
+    const fanout = [];
+    if (env.ALERT_SLACK_WEBHOOK_URL) {
+      fanout.push({ url: env.ALERT_SLACK_WEBHOOK_URL, body: { text: `[FSMarketing A2A] ${kind}: ${JSON.stringify(detail).slice(0, 500)}` } });
+    }
+    for (const raw of String(env.ALERT_FORWARD_URLS || "").split(",").map((value) => value.trim()).filter(Boolean)) {
+      fanout.push({ url: raw, body: { text: `[FSMarketing A2A] ${kind}`, ...record } });
+    }
+    for (const target of fanout) {
+      try {
+        const response = await fetch(target.url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(target.body),
+        });
+        await audit(env.A2A_TASKS, { type: "alert_forwarded", kind, url: target.url, status: response.status });
+      } catch (error) {
+        await audit(env.A2A_TASKS, { type: "alert_forward_failed", kind, url: target.url, error: String(error?.message || error) });
+      }
+    }
   } catch (error) {
     await audit(env.A2A_TASKS, { type: "alert_failed", kind, error: String(error?.message || error) });
   }
@@ -144,6 +176,180 @@ async function checkRateLimit(env, request) {
   return { allowed: true, limit, remaining: limit - count - 1 };
 }
 
+// ---- push delivery: immediate attempt, retry ladder, dead-letter ----------
+
+function pushFetch(env, url, init) {
+  // TEST_FETCH is only ever set by the offline harness; Workers bindings cannot
+  // carry functions, so production always uses the platform fetch.
+  return typeof env.TEST_FETCH === "function" ? env.TEST_FETCH(url, init) : fetch(url, init);
+}
+
+async function postPushNotification(env, job) {
+  const headers = { "content-type": "application/json", "x-a2a-notification": "task-status" };
+  if (job.token) headers.authorization = `Bearer ${job.token}`;
+  const response = await pushFetch(env, job.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(job.payload),
+  });
+  return { status: response.status, ok: response.ok };
+}
+
+function pushRetryDelay(attempts) {
+  return PUSH_BACKOFF_MS[Math.min(Math.max(attempts - 1, 0), PUSH_BACKOFF_MS.length - 1)];
+}
+
+async function enqueuePushRetry(env, job, attempts, error, now = Date.now()) {
+  const dueAt = now + pushRetryDelay(attempts);
+  await env.A2A_TASKS.put(
+    `pushq:${String(dueAt).padStart(14, "0")}:${job.taskId}`,
+    JSON.stringify({ ...job, attempts, nextAttemptAt: new Date(dueAt).toISOString(), lastError: error || null }),
+  );
+  return { queued: true, attempts, nextAttemptAt: new Date(dueAt).toISOString() };
+}
+
+export async function deliverPushWithRetry(env, job) {
+  try {
+    const result = await postPushNotification(env, job);
+    if (result.ok) return { status: result.status, queued: false };
+    const queued = await enqueuePushRetry(env, job, 1, `http_${result.status}`);
+    await audit(env.A2A_TASKS, { type: "push_retry_scheduled", taskId: job.taskId, status: result.status, attempts: 1, nextAttemptAt: queued.nextAttemptAt });
+    return { status: result.status, ...queued };
+  } catch (error) {
+    const queued = await enqueuePushRetry(env, job, 1, String(error?.message || error));
+    await audit(env.A2A_TASKS, { type: "push_retry_scheduled", taskId: job.taskId, error: String(error?.message || error), attempts: 1, nextAttemptAt: queued.nextAttemptAt });
+    return { status: null, ...queued };
+  }
+}
+
+/**
+ * Drain due push retries. Called at the start of every autopilot cycle and
+ * available on demand through POST /a2a/push-retry.
+ */
+export async function runPushRetries(env, { now = Date.now(), limit = 25 } = {}) {
+  const kv = env.A2A_TASKS;
+  const listed = await kv.list({ prefix: "pushq:", limit: 200 });
+  const due = [];
+  for (const key of listed.keys) {
+    const raw = await kv.get(key.name);
+    if (!raw) continue;
+    let job;
+    try {
+      job = JSON.parse(raw);
+    } catch {
+      continue;
+    }
+    if (Date.parse(job.nextAttemptAt || 0) <= now) due.push({ key: key.name, job });
+  }
+  due.sort((a, b) => Date.parse(a.job.nextAttemptAt || 0) - Date.parse(b.job.nextAttemptAt || 0));
+
+  const results = [];
+  for (const { key, job } of due.slice(0, limit)) {
+    const attempts = (job.attempts || 1) + 1;
+    let ok = false;
+    let status = null;
+    let error = null;
+    try {
+      const result = await postPushNotification(env, job);
+      ok = result.ok;
+      status = result.status;
+      if (!ok) error = `http_${result.status}`;
+    } catch (caught) {
+      error = String(caught?.message || caught);
+    }
+    await kv.delete(key);
+
+    if (ok) {
+      results.push({ taskId: job.taskId, attempts, status, delivered: true });
+      await audit(kv, { type: "push_retry_ok", taskId: job.taskId, attempts, status });
+      continue;
+    }
+    const maxAttempts = Number(env.PUSH_MAX_ATTEMPTS || PUSH_MAX_ATTEMPTS);
+    if (attempts >= maxAttempts) {
+      await kv.put(
+        `pushdlq:${String(now).padStart(14, "0")}:${job.taskId}`,
+        JSON.stringify({ ...job, attempts, lastError: error, deadLetteredAt: new Date(now).toISOString() }),
+        { expirationTtl: PUSH_DLQ_TTL },
+      );
+      await audit(kv, { type: "push_dead_letter", taskId: job.taskId, attempts, error });
+      await raiseAlert(env, "a2a_push_dead_letter", { taskId: job.taskId, attempts, error });
+      results.push({ taskId: job.taskId, attempts, error, deadLettered: true });
+      continue;
+    }
+    const next = await enqueuePushRetry(env, job, attempts, error, now);
+    results.push({ taskId: job.taskId, attempts, error, nextAttemptAt: next.nextAttemptAt });
+  }
+  return { scanned: listed.keys.length, due: due.length, processed: results.length, results };
+}
+
+// ---- retention sweep ------------------------------------------------------
+
+function keyTimestamp(name) {
+  const parts = String(name).split(":");
+  if (parts[0] === "push" && parts[1] === "received") {
+    const last = Number(parts[parts.length - 1]);
+    return Number.isFinite(last) ? last : null;
+  }
+  const value = Number(parts[1]);
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Delete audit/alert/journal/push rows older than RETENTION_DAYS from KV and
+ * the D1 tables this worker writes to. Bounded per run.
+ */
+export async function pruneOldData(env, { now = Date.now(), retentionDays = RETENTION_DAYS, maxKeys = PRUNE_MAX_KEYS } = {}) {
+  const kv = env.A2A_TASKS;
+  const cutoff = now - retentionDays * 24 * 60 * 60 * 1000;
+  const deleted = {};
+  let budget = maxKeys;
+  for (const prefix of TIMESTAMPED_PREFIXES) {
+    if (budget <= 0) break;
+    const listed = await kv.list({ prefix, limit: 1000 });
+    let count = 0;
+    for (const key of listed.keys) {
+      if (budget <= 0) break;
+      const ts = keyTimestamp(key.name);
+      if (ts === null || ts >= cutoff) continue;
+      await kv.delete(key.name);
+      budget -= 1;
+      count += 1;
+    }
+    deleted[prefix] = count;
+  }
+
+  const d1 = {};
+  if (env.DB) {
+    try {
+      const cutoffWindow = Math.floor(cutoff / 60000);
+      const rate = await env.DB.prepare("DELETE FROM a2a_rate_limits WHERE window < ?").bind(cutoffWindow).run();
+      d1.rateLimits = rate?.meta?.changes ?? null;
+    } catch (error) {
+      d1.rateLimitsError = String(error?.message || error);
+    }
+    try {
+      const alerts = await env.DB.prepare("DELETE FROM autopilot_alerts WHERE at < ?").bind(new Date(cutoff).toISOString()).run();
+      d1.alerts = alerts?.meta?.changes ?? null;
+    } catch (error) {
+      d1.alertsError = String(error?.message || error);
+    }
+  }
+  const record = { at: new Date(now).toISOString(), retentionDays, cutoff: new Date(cutoff).toISOString(), kv: deleted, d1 };
+  await kv.put("prune:last", JSON.stringify(record), { expirationTtl: 60 * 60 * 24 * 30 });
+  await audit(kv, { type: "prune", kv: deleted, d1 });
+  return record;
+}
+
+async function maybePrune(env, now = Date.now()) {
+  const raw = await env.A2A_TASKS.get("prune:last");
+  if (raw) {
+    const last = JSON.parse(raw);
+    const at = Date.parse(last.at || 0);
+    if (Number.isFinite(at) && now - at < PRUNE_INTERVAL_MS) return null;
+  }
+  return pruneOldData(env, { now });
+}
+
 function createHandler(env) {
   const execute = createMcpExecutor({
     gatewayUrl: RPC_URL,
@@ -160,8 +366,9 @@ function createHandler(env) {
     execute,
     authToken: env.A2A_TOKEN || null,
     pushStore: createKvPushStore(env.A2A_TASKS),
+    pushSender: (job) => deliverPushWithRetry(env, job),
     onEvent: (event) => {
-      if (event.type === "push" || event.type === "push_failed") {
+      if (["push", "push_failed", "push_queued"].includes(event.type)) {
         audit(env.A2A_TASKS, { type: event.type, taskId: event.taskId, status: event.status || null, error: event.error || null }).catch(() => {});
       }
     },
@@ -249,12 +456,50 @@ export async function runAutopilotCycle(env, { trigger = "cron" } = {}) {
   const smoke = await runSmokeTest(env);
   state.smoke = { at: smoke.at, ok: smoke.ok, latencyMs: smoke.latencyMs };
   await kv.put("mission:state", JSON.stringify(state));
+
+  // Housekeeping runs before any early return so a finished mission still
+  // drains push retries and prunes old rows.
+  let pushRetries = null;
+  let pruned = null;
+  try {
+    pushRetries = await runPushRetries(env);
+  } catch (error) {
+    await audit(kv, { type: "push_retry_failed", error: String(error?.message || error) });
+  }
+  try {
+    pruned = await maybePrune(env);
+  } catch (error) {
+    await audit(kv, { type: "prune_failed", error: String(error?.message || error) });
+  }
+
+  const writeSummary = async (extra = {}) => {
+    const criteria = state.criteria || [];
+    const passed = criteria.filter((criterion) => (state.verification || []).some((r) => r.criterion === criterion && r.outcome === "pass"));
+    const summary = {
+      at: new Date().toISOString(),
+      trigger,
+      cycle: state.cycle_count || 0,
+      status: state.status,
+      result: state.last_result || extra.result || null,
+      steps: { passed: passed.length, total: criteria.length, remaining: criteria.length - passed.length },
+      smoke: { ok: smoke.ok, latencyMs: smoke.latencyMs },
+      pushRetries: pushRetries ? { processed: pushRetries.processed, deadLettered: pushRetries.results.filter((r) => r.deadLettered).length } : null,
+      pruned: pruned ? { kv: pruned.kv, d1: pruned.d1 } : null,
+      elapsedMs: Date.now() - started,
+      ...extra,
+    };
+    await kv.put("mission:summary", JSON.stringify(summary), { expirationTtl: 60 * 60 * 24 * 30 });
+    return summary;
+  };
+
   if (!smoke.ok) {
+    await writeSummary({ result: "smoke_failed" });
     await audit(kv, { type: "cycle", trigger, result: "smoke_failed", status: state.status });
     return { ok: false, result: "smoke_failed", status: state.status, cycle: state.cycle_count || 0, smoke };
   }
 
   if (state.status === "done") {
+    await writeSummary({ result: "no_change" });
     await audit(kv, { type: "cycle", trigger, result: "no_change", status: "done", smokeOk: smoke.ok, smokeLatencyMs: smoke.latencyMs });
     return { ok: true, result: "no_change", status: state.status, cycle: state.cycle_count || 0, smoke };
   }
@@ -361,8 +606,9 @@ export async function runAutopilotCycle(env, { trigger = "cron" } = {}) {
 
   state.last_run_at = new Date().toISOString();
   await kv.put("mission:state", JSON.stringify(state));
+  const summary = await writeSummary({ dispatched: dispatched.map((d) => ({ stepId: d.stepId, ok: d.ok, state: d.state })) });
   await audit(kv, { type: "cycle", trigger, result: state.last_result, status: state.status, cycle: state.cycle_count, elapsedMs: Date.now() - started, dispatched });
-  return { ok: !failed, result: state.last_result, status: state.status, cycle: state.cycle_count, dispatched, elapsedMs: Date.now() - started };
+  return { ok: !failed, result: state.last_result, status: state.status, cycle: state.cycle_count, dispatched, elapsedMs: Date.now() - started, summary };
 }
 
 
@@ -388,12 +634,14 @@ export class AutopilotScheduler {
     }
     if (url.pathname === "/status") {
       const alarm = await this.state.storage.getAlarm();
+      const summaryRaw = this.env?.A2A_TASKS ? await this.env.A2A_TASKS.get("mission:summary") : null;
       return Response.json({
         alarmAt: alarm ? new Date(alarm).toISOString() : null,
         everyMs: (await this.state.storage.get("everyMs")) || null,
         runs: (await this.state.storage.get("runs")) || 0,
         lastRunAt: (await this.state.storage.get("lastRunAt")) || null,
         lastResult: (await this.state.storage.get("lastResult")) || null,
+        summary: summaryRaw ? JSON.parse(summaryRaw) : null,
       });
     }
     return Response.json({ ok: true, name: "fsmarketing-autopilot-scheduler" });
@@ -474,6 +722,36 @@ export default {
       }
       const latest = await env.A2A_TASKS.get("smoke:latest");
       return new Response(JSON.stringify(latest ? JSON.parse(latest) : { ok: false, detail: { error: "no_smoke_yet" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+
+    if (path === "/a2a/push-retry" && request.method === "POST") {
+      const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.A2A_TOKEN || supplied !== env.A2A_TOKEN) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
+      }
+      const result = await runPushRetries(env);
+      return new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } });
+    }
+
+    if (path === "/a2a/prune" && request.method === "POST") {
+      const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.A2A_TOKEN || supplied !== env.A2A_TOKEN) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
+      }
+      const result = await pruneOldData(env);
+      return new Response(JSON.stringify(result), { status: 200, headers: { "content-type": "application/json" } });
+    }
+
+    if (path === "/a2a/summary" && request.method === "GET") {
+      const supplied = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (!env.A2A_TOKEN || supplied !== env.A2A_TOKEN) {
+        return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401, headers: { "content-type": "application/json" } });
+      }
+      const raw = await env.A2A_TASKS.get("mission:summary");
+      return new Response(JSON.stringify(raw ? JSON.parse(raw) : { ok: false, detail: { error: "no_cycle_yet" } }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });
