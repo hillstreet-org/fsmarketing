@@ -17,6 +17,9 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm run lint
       - run: npm run build
+      # Validate the exact production Dockerfile without pushing an image or deploying.
+      - name: Build container image (validation only)
+        run: docker build --tag fsmarketing:ci .
 
   dockerhub:
     needs: verify
