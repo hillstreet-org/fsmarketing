@@ -21,7 +21,7 @@ const SERVICES = [
   { id: "website", name: "Website (fsmarketing.pro)", url: "https://fsmarketing.pro/", expect: "html" },
   { id: "app", name: "Application (app.fsmarketing.pro)", url: "https://app.fsmarketing.pro/health", expect: "json" },
   { id: "api", name: "REST API (api.fsmarketing.pro)", url: "https://api.fsmarketing.pro/ready", expect: "json" },
-  { id: "mcp", name: "MCP (mcp.fsmarketing.pro)", url: "https://mcp.fsmarketing.pro/ready", expect: "json" },
+  { id: "mcp", name: "MCP (mcp.fsmarketing.pro)", url: "https://mcp.fsmarketing.pro/ready", expect: "json", binding: "MCP" },
   { id: "hooks", name: "Webhooks (hooks.fsmarketing.pro)", url: "https://hooks.fsmarketing.pro/ready", expect: "json", binding: "HOOKS" },
   { id: "docs", name: "Docs (docs.fsmarketing.pro)", url: "https://docs.fsmarketing.pro/health", expect: "json", binding: "DOCS" }
 ];

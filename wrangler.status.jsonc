@@ -19,6 +19,7 @@
   // subrequests returned edge 522s while both targets were healthy externally.
   "services": [
     { "binding": "HOOKS", "service": "fsmarketing-hooks" },
-    { "binding": "DOCS", "service": "fsmarketing-docs" }
+    { "binding": "DOCS", "service": "fsmarketing-docs" },
+    { "binding": "MCP", "service": "fsmarketing-mcp-gateway" }
   ]
 }
