@@ -12,7 +12,8 @@ export type NavSection =
   | 'channels'
   | 'trade-tools'
   | 'tutorials'
-  | 'agenthub';
+  | 'agenthub'
+  | 'docs';
 
 export type PluginsSubTab = 'plugins' | 'skills' | 'connectors';
 
@@ -168,7 +169,7 @@ export interface WorkspaceState {
   taskOutputs: TaskOutput[];
   channels: ChannelBot[];
   threads: TaskThread[];
-  pinnedMoreItems: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub'>;
+  pinnedMoreItems: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub' | 'docs'>;
   selectedAgentId: string;
   linkedStore: string;
   model: ModelId;

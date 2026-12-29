@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Bot,
   ChevronRight,
   ChevronUp,
@@ -46,7 +47,7 @@ interface SidebarProps {
   onDeleteThread: (threadId: string) => void;
   onOpenAgentChat: (agentId: string) => void;
   onOpenCreateGroup: () => void;
-  pinnedMoreItems: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub'>;
+  pinnedMoreItems: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub' | 'docs'>;
   onOpenCustomizeSidebar: () => void;
   onOpenDesktopModal: () => void;
   onOpenAccountModal: (tab: 'plan' | 'settings' | 'about' | 'help' | 'tutorials' | 'preferences') => void;
@@ -138,7 +139,7 @@ export function Sidebar({
   }, []);
 
   const moreItems: Array<{
-    id: 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub';
+    id: 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub' | 'docs';
     label: string;
     icon: typeof Palette;
   }> = [
@@ -149,6 +150,7 @@ export function Sidebar({
     { id: 'channels', label: 'Channels', icon: GitBranch },
     { id: 'tutorials', label: 'Tutorials', icon: PlaySquare },
     { id: 'agenthub', label: 'Agent Hub', icon: Store },
+    { id: 'docs', label: 'Docs', icon: BookOpen },
   ];
 
   // Group agent threads under their owning agent
@@ -356,8 +358,8 @@ export function Sidebar({
               type="button"
               onClick={() => setMoreOpen((prev) => !prev)}
               className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13.5px] font-medium transition-colors whitespace-nowrap ${
-                ['design', 'sourcing', 'knowledge', 'channels', 'trade-tools', 'tutorials', 'agenthub'].includes(activeSection) &&
-                !pinnedMoreItems.includes(activeSection as 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub')
+                ['design', 'sourcing', 'knowledge', 'channels', 'trade-tools', 'tutorials', 'agenthub', 'docs'].includes(activeSection) &&
+                !pinnedMoreItems.includes(activeSection as 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub' | 'docs')
                   ? 'bg-[#E6E6E8] dark:bg-[#25252A] text-[#111827] dark:text-white'
                   : 'text-[#3F3F46] dark:text-[#D4D4D8] hover:bg-[#EAEAEF] dark:hover:bg-[#1E1E22] hover:text-[#111827] dark:hover:text-white'
               }`}

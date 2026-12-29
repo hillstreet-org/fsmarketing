@@ -135,7 +135,7 @@ export function CustomizeSidebarModal({
   onClose,
 }: {
   open: boolean;
-  pinned: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub'>;
+  pinned: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub' | 'docs'>;
   onToggle: (id: 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub') => void;
   onClose: () => void;
 }) {

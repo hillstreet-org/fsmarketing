@@ -40,6 +40,7 @@ import {
   DesktopModal,
 } from './components/WorkspaceModals';
 import { SettingsView } from './components/SettingsView';
+import { DocsView } from './components/DocsView';
 
 const STORAGE_KEY = 'accio-work-workspace-v1';
 const THEME_KEY = 'fsmarketing-theme';
@@ -96,7 +97,9 @@ function loadLocalWorkspace(): WorkspaceState {
 export default function App() {
   const [state, setState] = useState<WorkspaceState>(loadLocalWorkspace);
   const [hydrated, setHydrated] = useState(false);
-  const [activeSection, setActiveSection] = useState<NavSection>('new-task');
+  const [activeSection, setActiveSection] = useState<NavSection>(() =>
+    typeof window !== 'undefined' && window.location.pathname.startsWith('/help') ? 'docs' : 'new-task',
+  );
   const [pluginsSubTab, setPluginsSubTab] = useState<PluginsSubTab>('plugins');
   const [tradeToolTab, setTradeToolTab] = useState<TradeToolTab>('cbm');
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
@@ -902,6 +905,8 @@ export default function App() {
         )}
 
         {activeSection === 'agenthub' && <AgentHubView />}
+
+        {activeSection === 'docs' && <DocsView />}
 
         {activeSection === 'messages' && (
           <MessagesView
