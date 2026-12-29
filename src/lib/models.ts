@@ -7,22 +7,14 @@ import { useEffect, useState } from 'react';
  * recommendation, three capability tiers and the Qwen family, each with its
  * usage multiplier. `Auto` is the default.
  */
-export type ModelId =
-  | 'Auto'
-  | 'Standard'
-  | 'Professional'
-  | 'Ultimate'
-  | 'Qwen 4 Max'
-  | 'Qwen 3.8 27B'
-  | 'Qwen 4 Max Pro'
-  | 'OpenRouter Free';
+export type ModelId = string;
 
 export interface ModelOption {
   id: ModelId;
   /** Visible row name (defaults to id). */
   label: string;
   /** Usage multiplier shown on the right of the row. */
-  multiplier: string;
+  multiplier?: string;
   /** Original multiplier, struck through when a limited-time discount applies. */
   strike?: string;
   /** Small tag rendered next to the label. */
@@ -31,13 +23,14 @@ export interface ModelOption {
   note?: string;
   /** One-line description. */
   hint?: string;
+  /** Rendered dimmed in the picker, as in the Accio Work catalogue. */
+  dim?: boolean;
 }
 
 export const MODEL_OPTIONS: ModelOption[] = [
   {
     id: 'Auto',
     label: 'Auto',
-    multiplier: '',
     badge: 'Smart',
     hint: 'Automatically selects the best model for your request',
   },
@@ -53,6 +46,29 @@ export const MODEL_OPTIONS: ModelOption[] = [
     note: 'Limited-time 90%',
   },
   { id: 'Qwen 4 Max Pro', label: 'Qwen 4 Max', multiplier: '×0.4', badge: 'Pro' },
+  { id: 'GLM-5.3', label: 'GLM-5.3' },
+  { id: 'Qwen 3.8 Max', label: 'Qwen 3.8 Max' },
+  { id: 'MiniMax M4', label: 'MiniMax M4' },
+  { id: 'GLM 5.3 Flash', label: 'GLM 5.3 Flash' },
+  { id: 'Gemini 3.7 Flash', label: 'Gemini 3.7 Flash' },
+  { id: 'Claude Haiku 5.5', label: 'Claude Haiku 5.5' },
+  { id: 'Claude Sonnet 5', label: 'Claude Sonnet 5' },
+  { id: 'Claude Opus 4.8', label: 'Claude Opus 4.8' },
+  { id: 'Claude Fable 5.2', label: 'Claude Fable 5.2', dim: true },
+  { id: 'DeepSeek V4 Pro', label: 'DeepSeek V4 Pro', note: 'Off-peak 50%' },
+  { id: 'Grok 4.6', label: 'Grok 4.6' },
+  { id: 'Gemini 4 Argon', label: 'Gemini 4 Argon', dim: true },
+  { id: 'Gemini 4 Carbon', label: 'Gemini 4 Carbon', dim: true },
+  { id: 'Gemini 4 Neon', label: 'Gemini 4 Neon', dim: true },
+  { id: 'Gemini 4 Hydrogen', label: 'Gemini 4 Hydrogen' },
+  { id: 'Gemini Helium', label: 'Gemini Helium' },
+  { id: 'GPT 6.3 Astra', label: 'GPT 6.3 Astra', dim: true },
+  { id: 'GPT 5.6 Luna', label: 'GPT 5.6 Luna' },
+  { id: 'GPT 6.2 Sol', label: 'GPT 6.2 Sol', dim: true },
+  { id: 'GPT 6 Luna', label: 'GPT 6 Luna' },
+  { id: 'GPT 6 Sol', label: 'GPT 6 Sol', dim: true },
+  { id: 'GPT 5.5', label: 'GPT 5.5' },
+  { id: 'Claude Opus 5.5', label: 'Claude Opus 5.5', dim: true },
   {
     id: 'OpenRouter Free',
     label: 'OpenRouter Free',

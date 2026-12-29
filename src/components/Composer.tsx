@@ -548,7 +548,7 @@ export function Composer({
               </button>
 
               {modelMenuOpen && (
-                <div className="absolute bottom-full right-0 mb-2 w-72 rounded-xl bg-[#18181B] border border-[#2E2E34] shadow-2xl p-1.5 z-50">
+                <div className="absolute bottom-full right-0 mb-2 w-72 max-h-[420px] overflow-y-auto rounded-xl bg-[#18181B] border border-[#2E2E34] shadow-2xl p-1.5 z-50">
                   {MODEL_OPTIONS.map((option) => (
                     <button
                       key={option.id}

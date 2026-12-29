@@ -104,6 +104,17 @@ async function callOpenRouterRotating(env, input, preferred) {
   throw new Error(`Every OpenRouter free model failed (${failures.length}): ${failures.join(" | ")}`);
 }
 
+const EXTRA_MODEL_IDS = [
+  "GLM-5.3", "Qwen 3.8 Max", "MiniMax M4", "GLM 5.3 Flash", "Gemini 3.7 Flash",
+  "Claude Haiku 5.5", "Claude Sonnet 5", "Claude Opus 4.8", "Claude Fable 5.2",
+  "DeepSeek V4 Pro", "Grok 4.6", "Gemini 4 Argon", "Gemini 4 Carbon", "Gemini 4 Neon",
+  "Gemini 4 Hydrogen", "Gemini Helium", "GPT 6.3 Astra", "GPT 5.6 Luna", "GPT 6.2 Sol",
+  "GPT 6 Luna", "GPT 6 Sol", "GPT 5.5", "Claude Opus 5.5"
+];
+for (const id of EXTRA_MODEL_IDS) {
+  MODEL_ROUTES[id] = { id, provider: "OpenRouter", api: "openrouter", keyEnv: "OPENROUTER_API_KEY", modelEnv: "OPENROUTER_MODEL", defaultModel: "" };
+}
+
 const AUTO_ORDER = ["Standard", "Professional", "Ultimate", "Qwen 4 Max", "Qwen 3.8 27B", "Qwen 4 Max Pro"];
 
 function providerKey(env, route) {
@@ -117,7 +128,7 @@ function providerModel(env, route) {
 function pickRoute(env, requested) {
   const orKey = openRouterKey(env);
   const wanted = typeof requested === "string" && MODEL_ROUTES[requested] ? requested : "Auto";
-  if (wanted === "OpenRouter Free") {
+  if (wanted !== "Auto" && MODEL_ROUTES[wanted].api === "openrouter") {
     return { requested: wanted, route: MODEL_ROUTES[wanted], configured: Boolean(orKey), openRouter: true };
   }
   if (wanted !== "Auto") {

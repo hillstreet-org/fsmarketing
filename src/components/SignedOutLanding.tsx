@@ -151,7 +151,7 @@ export function SignedOutLanding({
                       <div
                         role="listbox"
                         aria-label={t('AI model', 'AI 模型')}
-                        className="absolute bottom-full right-0 mb-2 w-72 rounded-xl bg-white dark:bg-[#18181B] border border-[#E5E7EB] dark:border-[#2E2E34] shadow-2xl p-1.5 z-50"
+                        className="absolute bottom-full right-0 mb-2 w-72 max-h-[420px] overflow-y-auto rounded-xl bg-white dark:bg-[#18181B] border border-[#E5E7EB] dark:border-[#2E2E34] shadow-2xl p-1.5 z-50"
                       >
                         <p className="px-3 pt-1.5 pb-1 text-[11px] font-medium uppercase tracking-wide text-[#9CA3AF]">
                           {t('AI model', 'AI 模型')}
