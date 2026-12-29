@@ -142,7 +142,7 @@ export default function App() {
   const [customizeSidebarOpen, setCustomizeSidebarOpen] = useState(false);
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
-  const { isSignedIn, isLoaded: authLoaded } = useAuth();
+  const { isSignedIn, isLoaded: authLoaded, getToken } = useAuth();
   const { user } = useUser();
   const { signOut } = useClerk();
   const signedIn = Boolean(isSignedIn);
@@ -327,9 +327,13 @@ export default function App() {
           .map((aid) => state.agents.find((a) => a.id === aid))
           .filter(Boolean) as Agent[];
 
+        const groupToken = await getToken().catch(() => null);
         const res = await fetch('/api/group/stream', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(groupToken ? { Authorization: `Bearer ${groupToken}` } : {}),
+          },
           signal: controller.signal,
           body: JSON.stringify({
             message: userMsg.content,
@@ -386,9 +390,14 @@ export default function App() {
         state.agents.find((a) => a.id === targetThread!.agentId) || state.agents[0];
       setStreamingAgentName(agent.name);
 
+      // Clerk session JWT lets the agent's MCP tools reach the signed-in workspace data.
+      const sessionToken = await getToken().catch(() => null);
       const res = await fetch('/api/chat/stream', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(sessionToken ? { Authorization: `Bearer ${sessionToken}` } : {}),
+        },
         signal: controller.signal,
         body: JSON.stringify({
           message: userMsg.content,

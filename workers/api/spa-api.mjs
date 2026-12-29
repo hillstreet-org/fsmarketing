@@ -454,11 +454,13 @@ const MCP_TOOL_NAMES = new Set([
   "import_tiktok"
 ]);
 
-async function runTool(env, name, args) {
+async function runTool(env, name, args, authorization) {
   try {
     if (MCP_TOOL_NAMES.has(name)) {
-      if (!isMcpOAuthConfigured(env)) return `MCP tool ${name} unavailable: MCP OAuth client is not configured on this Worker.`;
-      return await callMcpTool(env, name, args);
+      if (!authorization && !isMcpOAuthConfigured(env)) {
+        return `MCP tool ${name} unavailable: sign in, or configure the MCP OAuth client on this Worker.`;
+      }
+      return await callMcpTool(env, name, args, authorization);
     }
     if (name === "calculator") {
       const expr = String(args.expression || "");
@@ -624,7 +626,7 @@ function parseTextToolCall(content) {
   return name ? { name, args } : null;
 }
 
-async function runAgentLoop(env, { system, prompt, model }) {
+async function runAgentLoop(env, { system, prompt, model, authorization }) {
   const orKey = openRouterKey(env);
   const nvKey = String(env.NVIDIA_API_KEY || "").trim();
   const attempts = [];
@@ -675,7 +677,7 @@ async function runAgentLoop(env, { system, prompt, model }) {
               args = {};
             }
             steps.push(`Tool: ${call.function.name}(${JSON.stringify(args).slice(0, 160)})`);
-            const result = await runTool(env, call.function.name, args);
+            const result = await runTool(env, call.function.name, args, authorization);
             steps.push(`Result: ${String(result).slice(0, 200)}`);
             messages.push({ role: "tool", tool_call_id: call.id, content: String(result) });
           }
@@ -685,7 +687,7 @@ async function runAgentLoop(env, { system, prompt, model }) {
         const parsed = parseTextToolCall(content);
         if (parsed) {
           steps.push(`Tool: ${parsed.name}(${JSON.stringify(parsed.args).slice(0, 160)})`);
-          const result = await runTool(env, parsed.name, parsed.args);
+          const result = await runTool(env, parsed.name, parsed.args, authorization);
           steps.push(`Result: ${String(result).slice(0, 200)}`);
           messages.push({ role: "assistant", content });
           messages.push({ role: "user", content: `Tool ${parsed.name} returned: ${String(result)}. Now answer the user's request directly without more tool markup.` });
@@ -1051,7 +1053,8 @@ export async function handleSpaApi(request, env, ctx) {
     try {
       const input = {
         system: agent.systemPrompt || `You are ${agent.name || "Accio Assistant"}, an AI sourcing and marketing copilot.`,
-        prompt: message
+        prompt: message,
+        authorization: request.headers.get("authorization") || ""
       };
       let text;
       const agentSteps = [];

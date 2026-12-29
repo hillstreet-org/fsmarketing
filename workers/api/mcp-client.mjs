@@ -83,6 +83,14 @@ export function readJwtClaims(token) {
 // zone's null origin and time out with 522). Fall back to fetch when the
 // binding is absent, e.g. in local runs.
 function mcpTransport(env) {
+  // Prefer the MCP backend binding: tool calls from the agent loop carry the
+  // signed-in user's Clerk session JWT, which the backend forwards to the API.
+  // The public gateway validates OAuth resource tokens only, so it is the
+  // fallback when the backend binding is absent.
+  const backend = env && env.MCP_BACKEND;
+  if (backend && typeof backend.fetch === "function") {
+    return (url, options) => backend.fetch(new Request(url, options));
+  }
   const gateway = env && env.MCP_GATEWAY;
   if (gateway && typeof gateway.fetch === "function") {
     return (url, options) => gateway.fetch(new Request(url, options));
@@ -231,8 +239,9 @@ export async function getMcpAccessToken(env, { forceRefresh = false } = {}) {
  * rejected the bearer token (expired, revoked, or clock skew), so the token is
  * force-renewed once and the request replayed.
  */
-export async function mcpRpc(env, method, params = {}) {
-  if (!isMcpOAuthConfigured(env)) return { ok: false, error: "mcp_oauth_not_configured" };
+export async function mcpRpc(env, method, params = {}, authOverride = "") {
+  const override = typeof authOverride === "string" ? authOverride.trim() : "";
+  if (!override && !isMcpOAuthConfigured(env)) return { ok: false, error: "mcp_oauth_not_configured" };
   const cfg = config(env);
   const body = JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method, params });
 
@@ -253,11 +262,22 @@ export async function mcpRpc(env, method, params = {}) {
     );
 
   try {
-    let token = (await getMcpAccessToken(env)).token;
-    let response = await send(token);
-    if (response.status === 401) {
-      token = (await getMcpAccessToken(env, { forceRefresh: true })).token;
+    // Prefer the signed-in user's Clerk session JWT: the MCP backend forwards the
+    // Authorization header to the FS Marketing API, which accepts session tokens
+    // (authorized-party allow-list) but not OAuth access tokens. Without a caller
+    // header (background jobs, diagnostics) the OAuth client token is used.
+    let token;
+    let response;
+    if (override) {
+      token = override.replace(/^Bearer\s+/i, "");
       response = await send(token);
+    } else {
+      token = (await getMcpAccessToken(env)).token;
+      response = await send(token);
+      if (response.status === 401) {
+        token = (await getMcpAccessToken(env, { forceRefresh: true })).token;
+        response = await send(token);
+      }
     }
     const text = await response.text();
     let payload = null;
@@ -298,8 +318,8 @@ export async function listMcpTools(env) {
  * tools/call — invoke one MCP tool and flatten the MCP content blocks into the
  * plain-string result the agent loop expects.
  */
-export async function callMcpTool(env, name, args = {}) {
-  const response = await mcpRpc(env, "tools/call", { name, arguments: args || {} });
+export async function callMcpTool(env, name, args = {}, authOverride = "") {
+  const response = await mcpRpc(env, "tools/call", { name, arguments: args || {} }, authOverride);
   if (!response.ok) return `MCP tool ${name} failed: ${response.error}`;
   const content = response.result?.content;
   if (Array.isArray(content)) {

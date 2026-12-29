@@ -380,6 +380,14 @@ const worker = {
       return withCors(wrapped, origin);
     }
 
+    // Legacy application REST surface (/api/v1/*) belongs to the application
+    // bundle (products, jobs, assets, videos, exports) and is also the surface the
+    // MCP backend calls. Hand it over before the SPA helper, which only owns the
+    // workspace endpoints it implements.
+    if (pathname.startsWith("/api/v1/")) {
+      return backend.fetch(request, env, ctx);
+    }
+
     // Same-origin application backend used by the SPA (workspace, SSE chat, generators).
     if (pathname.startsWith("/api/")) {
       const handled = await handleSpaApi(request, env, ctx);
