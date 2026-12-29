@@ -37,28 +37,15 @@ jobs:
           push: true
           tags: ${{ vars.DOCKERHUB_USERNAME }}/fsmarketing:latest
 
-  cloudflare-pages:
-    needs: verify
-    if: github.event_name == 'push' && vars.CLOUDFLARE_ACCOUNT_ID != ''
-    runs-on: ubuntu-latest
-    env:
-      VITE_APP_URL: https://app.fsmarketing.pro
-      VITE_API_URL: https://api.fsmarketing.pro
-      VITE_MCP_URL: https://mcp.fsmarketing.pro/mcp
-      VITE_HOOKS_URL: https://hooks.fsmarketing.pro
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - run: npm install --no-audit --no-fund && npm run build
-      - uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=fsmarketing-app
-
-  cloudflare-gateway:
+  # Edge workers owned by the standard domain surface (docs.fsmarketing.pro,
+  # status.fsmarketing.pro). Both are self-contained single-file Workers with no
+  # secrets, so they can be deployed straight from the repository.
+  #
+  # fsmarketing-api / fsmarketing-web / fsmarketing-hooks / fsmarketing-mcp-gateway
+  # are NOT deployed from Actions on purpose: fsmarketing-api still carries two
+  # plain_text variables (CLERK_SECRET_KEY, LANGFUSE_SECRET_KEY) that are absent
+  # from wrangler.api.jsonc, so a config-driven deploy would delete them.
+  cloudflare-edge:
     needs: verify
     if: github.event_name == 'push' && vars.CLOUDFLARE_ACCOUNT_ID != '' && vars.DEPLOY_CF_WORKER == 'true'
     runs-on: ubuntu-latest
@@ -68,16 +55,9 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config wrangler.worker.toml
-
-  cloudflare-web:
-    needs: verify
-    if: github.event_name == 'push' && vars.CLOUDFLARE_ACCOUNT_ID != '' && vars.DEPLOY_CF_WORKER == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          command: deploy --config wrangler.docs.jsonc
       - uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy
+          command: deploy --config wrangler.status.jsonc

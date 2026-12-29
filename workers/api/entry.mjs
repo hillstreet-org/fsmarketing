@@ -18,6 +18,7 @@
 
 import backend from "./index.js";
 
+import { handleSpaApi } from "./spa-api.mjs";
 const SERVICE = "fsmarketing-api";
 const VERSION = "1.2.0";
 const STANDARD = "HillStreet Domain Architecture v1.0.0";
@@ -373,6 +374,12 @@ const worker = {
         headers
       });
       return withCors(wrapped, origin);
+    }
+
+    // Same-origin application backend used by the SPA (workspace, SSE chat, generators).
+    if (pathname.startsWith("/api/")) {
+      const handled = await handleSpaApi(request, env, ctx);
+      if (handled) return handled;
     }
 
     // Static SPA (Accio Work clone) published from R2 under the `site/` prefix.
