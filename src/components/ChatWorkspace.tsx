@@ -127,6 +127,18 @@ export function ChatWorkspace({
 
   const quickSwitcherAgents = agents.slice(0, 4);
 
+  const [elapsed, setElapsed] = useState(0);
+
+  useEffect(() => {
+    if (!isStreaming) {
+      setElapsed(0);
+      return;
+    }
+    setElapsed(0);
+    const timer = setInterval(() => setElapsed((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [isStreaming]);
+
   useEffect(() => {
     if (mode === 'chat') {
       scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -657,9 +669,12 @@ export function ChatWorkspace({
             {/* Live streaming block */}
             {isStreaming && (
               <div className="space-y-2.5">
-                <div className="flex items-center gap-2 text-[12.5px] text-[#34D399]">
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>{streamingAgentName || selectedAgent.name} is working...</span>
+                <div className="flex items-center gap-2 text-[12.5px] text-[#8E8E98]">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[#34D399]" />
+                  <span className="tabular-nums">
+                    {streamingReasoning.length === 0 ? 'Queued' : `Working\u2026 ${elapsed}s`}
+                  </span>
+                  <span className="text-[#52525B]">· {streamingAgentName || selectedAgent.name}</span>
                 </div>
                 {streamingReasoning.length > 0 && (
                   <div className="rounded-xl bg-[#141417] border border-[#242429] p-3 space-y-1">
