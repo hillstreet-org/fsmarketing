@@ -16,6 +16,7 @@ GitBook / Notion-ready technical reference modeled after [`morluto/rea`](https:/
 - `src/components/DesignView.tsx` — Design Expert creative brief, storyboard & multilingual UGC script generator
 - `src/components/MessagesView.tsx` — Unified inbox across agent threads and group rooms
 - `src/components/AgentHubView.tsx` — Agent Hub mirror of `https://agenthub.accio-ai.com` (full 790-capability catalogue: 319 agents + 471 skills with client-side search, kind tabs, domain filters and paging; topic taxonomy, Agent-vs-Skill guide, install steps; install/login link out to the live hub). Data: `src/data/agentHub.ts` (metadata + totals) and `src/data/agentHubCards.ts` (card rows, lazy chunk), assets: `public/agenthub/`
+- `src/components/SignedOutLanding.tsx` + `src/components/LoginModal.tsx` — pre-login `/work/app` landing (greeting, assistant card, composer, 28 category chips, sourcing starter prompts) and the captured login dialog (banner carousel, phone/email/WeChat tabs, SSO icons, terms links); shown while `fsmarketing-signed-in` is unset, signing in reveals the workspace
 
 ## Server API (`server.ts`)
 

@@ -26,6 +26,8 @@ import { MessagesView } from './components/MessagesView';
 import { TradeToolsView, type TradeToolTab } from './components/TradeToolsView';
 import { TutorialsView } from './components/TutorialsView';
 import { AgentHubView } from './components/AgentHubView';
+import { SignedOutLanding } from './components/SignedOutLanding';
+import { LoginModal } from './components/LoginModal';
 import type { ComposerAttachment } from './components/Composer';
 import {
   AccountModal,
@@ -37,6 +39,7 @@ import {
 
 const STORAGE_KEY = 'accio-work-workspace-v1';
 const THEME_KEY = 'fsmarketing-theme';
+const SIGNED_IN_KEY = 'fsmarketing-signed-in';
 
 function loadInitialTheme(): 'dark' | 'light' {
   try {
@@ -102,6 +105,14 @@ export default function App() {
   const [customizeSidebarOpen, setCustomizeSidebarOpen] = useState(false);
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [signedIn, setSignedIn] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIGNED_IN_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [loginOpen, setLoginOpen] = useState(false);
   const [accountTab, setAccountTab] = useState<
     'plan' | 'settings' | 'about' | 'help' | 'tutorials' | 'preferences' | null
   >(null);
@@ -514,6 +525,8 @@ export default function App() {
     onOpenDesktopModal: () => setDesktopModalOpen(true),
     onOpenAccountModal: (tab: typeof accountTab) => setAccountTab(tab),
     onOpenAuthModal: () => setAuthModalOpen(true),
+    signedIn,
+    onOpenLogin: () => setLoginOpen(true),
     theme,
     onToggleTheme: () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')),
     profile: state.profile,
@@ -552,7 +565,12 @@ export default function App() {
           <span className="w-8" />
         </div>
 
-        {(activeSection === 'new-task' || activeSection === 'chat') && (
+        {activeSection === 'new-task' && !signedIn && (
+          <SignedOutLanding onRequireLogin={() => setLoginOpen(true)} />
+        )}
+
+        {(activeSection === 'new-task' || activeSection === 'chat') &&
+          (activeSection === 'chat' || signedIn) && (
           <ChatWorkspace
             mode={activeSection}
             thread={activeThread}
@@ -909,6 +927,29 @@ export default function App() {
           showToast('Workspace reset to defaults');
         }}
         onClose={() => setAccountTab(null)}
+      />
+
+      <LoginModal
+        open={loginOpen}
+        onClose={() => setLoginOpen(false)}
+        onSignedIn={(name, email, methodLabel) => {
+          setSignedIn(true);
+          try {
+            localStorage.setItem(SIGNED_IN_KEY, '1');
+          } catch {
+            // ignore storage errors
+          }
+          setState((prev) => ({
+            ...prev,
+            profile: {
+              ...prev.profile,
+              name,
+              email: email || prev.profile.email,
+            },
+          }));
+          setLoginOpen(false);
+          showToast(`已登录（${methodLabel || '本地会话'}）`);
+        }}
       />
 
       <AuthModal

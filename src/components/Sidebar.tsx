@@ -50,6 +50,8 @@ interface SidebarProps {
   onOpenDesktopModal: () => void;
   onOpenAccountModal: (tab: 'plan' | 'settings' | 'about' | 'help' | 'tutorials' | 'preferences') => void;
   onOpenAuthModal: () => void;
+  signedIn: boolean;
+  onOpenLogin: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   profile: {
@@ -87,6 +89,8 @@ export function Sidebar({
   onOpenDesktopModal,
   onOpenAccountModal,
   onOpenAuthModal,
+  signedIn,
+  onOpenLogin,
   theme,
   onToggleTheme,
   profile,
@@ -383,6 +387,7 @@ export function Sidebar({
         </nav>
 
         {/* Agent | Group Segmented Switch */}
+        {signedIn && (
         <div className="px-3 pt-4 pb-2 flex items-center gap-2">
           <div className="flex-1 flex items-center bg-[#E7E7EA] dark:bg-[#1E1E22] p-0.5 rounded-lg border border-[#DCDCE0] dark:border-[#2A2A30]">
             <button
@@ -421,8 +426,23 @@ export function Sidebar({
             )}
           </button>
         </div>
+        )}
 
         {/* Agent Tasks or Group List */}
+        {!signedIn && (
+          <div className="flex-1 px-3 pt-4">
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="w-full flex items-center gap-2 px-2 py-2 rounded-lg text-[13px] text-[#52525B] dark:text-[#A1A1AA] hover:bg-[#F4F4F4] dark:hover:bg-[#1E1E22] transition-colors"
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              <span>开始你的第一个任务</span>
+            </button>
+          </div>
+        )}
+
+        {signedIn && (
         <div className="flex-1 overflow-y-auto px-2.5 pb-2 space-y-2">
           {sidebarMode === 'agent' ? (
             groupedByAgent.length === 0 ? (
@@ -516,6 +536,7 @@ export function Sidebar({
             </div>
           )}
         </div>
+        )}
       </div>
 
       {/* Bottom Desktop Card + Account Bar */}
@@ -538,6 +559,19 @@ export function Sidebar({
         </button>
 
         {/* Account footer with popover menu */}
+        {!signedIn && (
+          <div className="px-3 pb-3">
+            <p className="mb-2 text-[12px] text-[#71717A] dark:text-[#8E8E98]">登录即可获得每日免费额度</p>
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="w-full h-10 rounded-full bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[13.5px] font-medium hover:opacity-90 transition-opacity"
+            >
+              登录 / 注册
+            </button>
+          </div>
+        )}
+        {signedIn && (
         <div className="relative" ref={accountRef}>
           {accountOpen && (
             <div className="absolute bottom-full left-0 mb-2 w-[264px] rounded-2xl bg-white dark:bg-[#18181B] border border-[#E5E7EB] dark:border-[#2E2E34] shadow-2xl p-2 z-50">
@@ -711,6 +745,7 @@ export function Sidebar({
             </div>
           </div>
         </div>
+        )}
       </div>
     </aside>
   );
