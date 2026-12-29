@@ -53,44 +53,24 @@ node e2e.mjs
 
 Expected: `ok: true`, 15/15 checks. The suite covers the card, auth, blocking and non-blocking sends, streaming order, cancellation, error codes, idempotency, restart recovery, the autopilot loop, resumability, and `check_state.py` validation.
 
-## Deploy to Cloudflare Workers
+## Deployment (live)
 
-Not deployed from this workspace: no `wrangler` binary and no Cloudflare API token are available here. To deploy on the existing zone:
+Deployed as Worker `fsmarketing-a2a` on 2026-12-29 with routes `mcp.fsmarketing.pro/a2a`, `mcp.fsmarketing.pro/a2a/*` and `mcp.fsmarketing.pro/.well-known/agent-card.json`.
 
-```toml
-# wrangler.toml
-name = "fsmarketing-a2a"
-main = "worker.mjs"
-compatibility_date = "2026-01-01"
-routes = [{ pattern = "mcp.fsmarketing.pro/a2a", zone_name = "fsmarketing.pro" }]
-# plus a route for /.well-known/agent-card.json, or serve it from the gateway worker
+| Binding | Value |
+|---|---|
+| `A2A_TASKS` | KV namespace (tasks, push configs, audit, mission state) |
+| `API` | service binding -> `fsmarketing-api` (`/api/mcp/rpc`, shared `FSM_INTERNAL_TOKEN`) |
+| `DB` | D1 (atomic rate-limit counters in `a2a_rate_limits`) |
+| `AUTOPILOT` | Durable Object `AutopilotScheduler` (self-rearming alarm) |
+| `A2A_TOKEN`, `FSM_INTERNAL_TOKEN` | encrypted secrets |
 
-[[kv_namespaces]]
-binding = "A2A_TASKS"
-id = "<kv namespace id>"
+| Endpoint | Notes |
+|---|---|
+| `GET /.well-known/agent-card.json` | public AgentCard (pushNotifications: true) |
+| `POST /a2a` | JSON-RPC + SSE, bearer protected |
+| `GET /a2a/audit` | last audit entries, bearer protected |
+| `POST /a2a/cycle` | run one autopilot cycle now, bearer protected |
+| `POST/GET /a2a/scheduler/{arm,status}` | arm/read the Durable Object alarm |
 
-[vars]
-MCP_GATEWAY_URL = "https://mcp.fsmarketing.pro/mcp"
-```
-
-```bash
-wrangler kv namespace create A2A_TASKS
-wrangler secret put A2A_TOKEN
-wrangler secret put MCP_ACCESS_TOKEN
-wrangler deploy
-```
-
-Then verify:
-
-```bash
-curl https://mcp.fsmarketing.pro/.well-known/agent-card.json
-curl -X POST https://mcp.fsmarketing.pro/a2a -H "authorization: Bearer $A2A_TOKEN" \
-  -H 'content-type: application/json' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"data":{"skillId":"health_check"}}]},"metadata":{"skillId":"health_check"}}}'
-```
-
-## Known limits
-
-- `import_tiktok` returns `422 rights_confirmation_required` unless the backend receives `rights_confirmed: true`; the MCP tool schema exposes only `url`.
-- `mcp.fsmarketing.pro` currently returns 404 for `/.well-known/agent-card.json`; the card is not published until the worker is deployed.
-- No scheduled trigger is attached; `loop.mjs` is invoked manually or by an external scheduler.
+The account's Workers Free plan allows five cron triggers and all five are in use by other scripts, so the loop is driven by a Durable Object alarm (`AutopilotScheduler`) that re-arms after every cycle; `/a2a/scheduler/arm?everyMs=900000` sets the 15-minute steady state.
