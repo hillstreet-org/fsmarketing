@@ -626,6 +626,20 @@ function parseTextToolCall(content) {
   return name ? { name, args } : null;
 }
 
+// Placeholder record emitted before a tool runs, so the panel can show a
+// spinner card for the in-flight call.
+function toolCallPending(name, args, requestId) {
+  return {
+    name: String(name || "tool"),
+    args: args && typeof args === "object" ? args : {},
+    ok: true,
+    pending: true,
+    requestId: requestId || "",
+    durationMs: 0,
+    result: ""
+  };
+}
+
 // Structured record for the reasoning panel: one entry per executed tool call.
 // `result` is the raw tool string (bounded); the UI parses JSON when possible.
 const TOOL_RESULT_LIMIT = 6000;
@@ -645,10 +659,10 @@ function toolCallRecord(name, args, result, startedAt, requestId) {
 }
 
 async function runAgentLoop(env, { system, prompt, model, authorization, requestId, onProgress }) {
-  const progress = async () => {
+  const progress = async (kind = "update") => {
     if (typeof onProgress === "function") {
       try {
-        await onProgress({ steps: steps.slice(), toolCalls: toolCalls.slice() });
+        await onProgress({ steps: steps.slice(), toolCalls: toolCalls.slice(), kind });
       } catch {
         /* a progress write must never break the run */
       }
@@ -706,9 +720,11 @@ async function runAgentLoop(env, { system, prompt, model, authorization, request
               args = {};
             }
             steps.push(`Tool: ${call.function.name}(${JSON.stringify(args).slice(0, 160)})`);
+            const pendingIndex = toolCalls.push(toolCallPending(call.function.name, args, requestId)) - 1;
+            await progress("tool_start");
             const startedAt = Date.now();
             const result = await runTool(env, call.function.name, args, authorization);
-            toolCalls.push(toolCallRecord(call.function.name, args, result, startedAt, requestId));
+            toolCalls[pendingIndex] = toolCallRecord(call.function.name, args, result, startedAt, requestId);
             steps.push(`Result: ${String(result).slice(0, 200)}`);
             await progress();
             messages.push({ role: "tool", tool_call_id: call.id, content: String(result) });
@@ -719,9 +735,11 @@ async function runAgentLoop(env, { system, prompt, model, authorization, request
         const parsed = parseTextToolCall(content);
         if (parsed) {
           steps.push(`Tool: ${parsed.name}(${JSON.stringify(parsed.args).slice(0, 160)})`);
+          const parsedPendingIndex = toolCalls.push(toolCallPending(parsed.name, parsed.args, requestId)) - 1;
+          await progress("tool_start");
           const parsedStartedAt = Date.now();
           const result = await runTool(env, parsed.name, parsed.args, authorization);
-          toolCalls.push(toolCallRecord(parsed.name, parsed.args, result, parsedStartedAt, requestId));
+          toolCalls[parsedPendingIndex] = toolCallRecord(parsed.name, parsed.args, result, parsedStartedAt, requestId);
           steps.push(`Result: ${String(result).slice(0, 200)}`);
           await progress();
           messages.push({ role: "assistant", content });
@@ -1138,7 +1156,10 @@ export async function handleSpaApi(request, env, ctx) {
               agentSteps.length = 0;
               agentSteps.push(...snapshot.steps);
               toolCalls = snapshot.toolCalls;
-              await emit("reasoning", {
+              // A pending record means the call is starting: send a dedicated
+              // `tool_start` event so the UI can show a spinner card right away.
+              const event = snapshot.kind === "tool_start" ? "tool_start" : "reasoning";
+              await emit(event, {
                 steps: [headerStep, ...snapshot.steps, `Model: ${model}`],
                 toolCalls: snapshot.toolCalls
               });

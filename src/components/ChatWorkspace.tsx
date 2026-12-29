@@ -407,6 +407,10 @@ export function ChatWorkspace({
   const enabledPlugins = plugins.filter((p) => p.installed && p.enabled);
   const enabledSkills = skills.filter((s) => s.enabled);
 
+  const lastRequestId = [...(thread.messages || [])]
+    .reverse()
+    .find((msg) => msg.requestId)?.requestId;
+
   return (
     <div className="flex-1 flex h-full bg-[#0E0E0F] min-w-0">
       <div className="flex-1 flex flex-col min-w-0 h-full">
@@ -429,6 +433,14 @@ export function ChatWorkspace({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {lastRequestId && (
+              <span
+                className="mr-1.5 hidden rounded bg-[#15151A] px-1.5 py-0.5 font-mono text-[10px] text-[#52525B] md:inline"
+                title={`Last request · ${lastRequestId}`}
+              >
+                {lastRequestId}
+              </span>
+            )}
             <button
               type="button"
               onClick={async () => {
@@ -540,6 +552,11 @@ export function ChatWorkspace({
                           className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
                         />
                       </button>
+                      {msg.requestId && (
+                        <div className="mt-1 font-mono text-[10px] text-[#52525B]" title="Request id for this reply">
+                          {msg.requestId}
+                        </div>
+                      )}
 
                       {isExpanded && msg.reasoningSteps && (
                         <div className="mt-2 rounded-xl bg-[#151518] border border-[#25252A] p-3 space-y-1.5">

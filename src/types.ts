@@ -128,6 +128,7 @@ export interface ToolCall {
   name: string;
   args: Record<string, unknown>;
   ok: boolean;
+  pending?: boolean;
   requestId?: string;
   durationMs: number;
   result: string;
