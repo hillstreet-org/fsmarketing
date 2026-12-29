@@ -1,0 +1,22 @@
+{
+  // fsmarketing-hooks — standard webhook gateway (hooks.fsmarketing.pro)
+  // Deploy: wrangler deploy -c wrangler.hooks.jsonc
+  // Secrets: wrangler secret put GITHUB_WEBHOOK_SECRET -c wrangler.hooks.jsonc (same for the other providers)
+  "name": "fsmarketing-hooks",
+  "main": "workers/hooks/index.mjs",
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "hooks.fsmarketing.pro/*", "zone_name": "fsmarketing.pro" }
+  ],
+  "kv_namespaces": [
+    { "binding": "IDEMPOTENCY", "id": "63f0c009504d4eeeacc7b61205bf1946" }
+  ],
+  "r2_buckets": [
+    { "binding": "MEDIA", "bucket_name": "fsmarketing-media" }
+  ],
+  "vars": {
+    "CORS_ORIGINS": "https://fsmarketing.pro,https://app.fsmarketing.pro"
+  }
+}

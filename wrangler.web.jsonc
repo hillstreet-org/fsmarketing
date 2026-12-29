@@ -1,0 +1,14 @@
+{
+  // fsmarketing-web — HillStreet standard edge web worker (canonical redirect for www).
+  // Deploy: wrangler deploy -c wrangler.web.jsonc
+  // Note: www.fsmarketing.pro is attached as a Worker Custom Domain; attach it here after
+  // detaching it from fsmarketing-api so one hostname has exactly one owner.
+  "name": "fsmarketing-web",
+  "main": "workers/web/index.mjs",
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "www.fsmarketing.pro", "custom_domain": true }
+  ]
+}
