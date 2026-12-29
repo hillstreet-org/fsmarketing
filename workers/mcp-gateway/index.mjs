@@ -80,7 +80,7 @@ function challenge(env, error) {
     METADATA_PATH,
     new URL(settings(env).resource).origin,
   ).toString();
-  const value = `Bearer resource_metadata="${resourceMetadata}", scope="openid mcp:connect resources:read"${error ? `, error="${error}"` : ""}`;
+  const value = `Bearer resource_metadata="${resourceMetadata}", scope="openid profile email offline_access"${error ? `, error="${error}"` : ""}`;
   return json({ error: error || "unauthorized" }, 401, {
     "www-authenticate": value,
     ...corsHeaders(),
@@ -273,6 +273,25 @@ export default {
         ...corsHeaders(),
         "cache-control": "public, max-age=300",
       });
+    }
+
+    // Registered OAuth redirect URI for first-party clients: reports the
+    // authorization code (and state) back to the caller. Token exchange and
+    // PKCE verification stay at the issuer (/oauth/token).
+    if (url.pathname === "/oauth/callback") {
+      return json(
+        {
+          service: "fsmarketing-mcp",
+          status: "callback_received",
+          code: url.searchParams.get("code"),
+          state: url.searchParams.get("state"),
+          error: url.searchParams.get("error"),
+          error_description: url.searchParams.get("error_description"),
+          next: "POST the code to https://clerk.fsmarketing.pro/oauth/token with the PKCE code_verifier.",
+        },
+        200,
+        corsHeaders(),
+      );
     }
 
     if (isMetadataPath) {

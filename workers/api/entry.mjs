@@ -420,7 +420,12 @@ const worker = {
       let object = pathname === "/" ? await env.ASSETS.get(indexKey) : await env.ASSETS.get(`site${assetPath}`);
       if (!object) {
         const accept = request.headers.get("accept") || "";
-        if (pathname === "/" || accept.includes("text/html")) {
+        // Extensionless paths are SPA routes (/agenthub, /help, /sso-callback,
+        // /agents, ...) and fall back to the app shell even when a client sends
+        // a generic Accept header. Files with an extension keep real 404s.
+        const lastSegment = pathname.split("/").pop() || "";
+        const isRoutePath = !lastSegment.includes(".");
+        if (pathname === "/" || isRoutePath || accept.includes("text/html")) {
           object = await env.ASSETS.get(indexKey);
         }
       }
