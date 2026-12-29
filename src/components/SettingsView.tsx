@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowUp,
@@ -72,14 +72,25 @@ function Card({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [height, setHeight] = useState<number | null>(null);
+  const [label, setLabel] = useState(title || '');
+  const bodyRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (title) {
+      setLabel(title);
+      return;
+    }
+    const first = bodyRef.current?.firstElementChild as HTMLElement | null;
+    const text = (first?.innerText || '').split('\n')[0].trim();
+    if (text) setLabel(text.slice(0, 48));
+  }, [title]);
 
   const startResize = (e: React.MouseEvent) => {
     e.preventDefault();
     const startY = e.clientY;
     const startH = height ?? (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().height;
     const onMove = (ev: MouseEvent) => {
-      const next = Math.max(72, Math.min(620, startH + (ev.clientY - startY)));
-      setHeight(next);
+      setHeight(Math.max(72, Math.min(620, startH + (ev.clientY - startY))));
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -94,7 +105,7 @@ function Card({
       className="relative rounded-2xl bg-[#17171A] border border-[#26262C] px-5 py-4 flex flex-col"
       style={height ? { height } : undefined}
     >
-      {title && (
+      {title ? (
         <button
           type="button"
           onClick={() => setCollapsed((v) => !v)}
@@ -106,10 +117,30 @@ function Card({
             className={`w-3.5 h-3.5 text-[#52525B] transition-transform ${collapsed ? '-rotate-90' : ''}`}
           />
         </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          aria-expanded={!collapsed}
+          aria-label={label ? `Toggle ${label} section` : 'Toggle section'}
+          className="absolute top-2.5 right-3 w-6 h-6 rounded-md flex items-center justify-center text-[#4B4B55] hover:text-[#A1A1AA] hover:bg-[#22222A] z-10"
+        >
+          <ChevronDown
+            className={`w-3.5 h-3.5 transition-transform ${collapsed ? '-rotate-90' : ''}`}
+          />
+        </button>
       )}
-      {!collapsed && (
-        <div className={`min-h-0 ${height ? 'flex-1 overflow-y-auto pr-1' : ''}`}>{children}</div>
+      {collapsed && !title && label && (
+        <p className="text-[12.5px] text-[#A1A1AA] pr-8">{label}</p>
       )}
+      <div
+        ref={bodyRef}
+        className={`min-h-0 ${collapsed ? 'hidden' : ''} ${height ? 'flex-1 overflow-y-auto pr-1' : ''} ${
+          title ? '' : 'pr-7'
+        }`}
+      >
+        {children}
+      </div>
       <span
         onMouseDown={startResize}
         role="separator"
