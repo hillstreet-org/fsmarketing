@@ -14,7 +14,8 @@ export type ModelId =
   | 'Ultimate'
   | 'Qwen 4 Max'
   | 'Qwen 3.8 27B'
-  | 'Qwen 4 Max Pro';
+  | 'Qwen 4 Max Pro'
+  | 'OpenRouter Free';
 
 export interface ModelOption {
   id: ModelId;
@@ -52,6 +53,12 @@ export const MODEL_OPTIONS: ModelOption[] = [
     note: 'Limited-time 90%',
   },
   { id: 'Qwen 4 Max Pro', label: 'Qwen 4 Max', multiplier: '×0.4', badge: 'Pro' },
+  {
+    id: 'OpenRouter Free',
+    label: 'OpenRouter Free',
+    multiplier: 'free',
+    hint: 'Rotates across free OpenRouter models when one hits its limit',
+  },
 ];
 
 export const DEFAULT_MODEL: ModelId = 'Auto';

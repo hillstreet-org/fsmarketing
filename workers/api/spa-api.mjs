@@ -29,8 +29,81 @@ const MODEL_ROUTES = {
   Ultimate: { id: "Ultimate", provider: "Anthropic", api: "anthropic", keyEnv: "ANTHROPIC_API_KEY", modelEnv: "ANTHROPIC_MODEL", defaultModel: "claude-sonnet-4-5" },
   "Qwen 4 Max": { id: "Qwen 4 Max", provider: "Alibaba", api: "openai", keyEnv: "DASHSCOPE_API_KEY", modelEnv: "QWEN_MAX_MODEL", defaultModel: "qwen-max", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" },
   "Qwen 3.8 27B": { id: "Qwen 3.8 27B", provider: "Alibaba", api: "openai", keyEnv: "DASHSCOPE_API_KEY", modelEnv: "QWEN_SMALL_MODEL", defaultModel: "qwen3.8-27b", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" },
-  "Qwen 4 Max Pro": { id: "Qwen 4 Max Pro", provider: "Alibaba", api: "openai", keyEnv: "DASHSCOPE_API_KEY", modelEnv: "QWEN_MAX_PRO_MODEL", defaultModel: "qwen-max", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" }
+  "Qwen 4 Max Pro": { id: "Qwen 4 Max Pro", provider: "Alibaba", api: "openai", keyEnv: "DASHSCOPE_API_KEY", modelEnv: "QWEN_MAX_PRO_MODEL", defaultModel: "qwen-max", baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1" },
+  "OpenRouter Free": { id: "OpenRouter Free", provider: "OpenRouter", api: "openrouter", keyEnv: "OPENROUTER_API_KEY", modelEnv: "OPENROUTER_MODEL", defaultModel: "" },
 };
+// ---- OpenRouter: free-model pool with automatic rotation on limits ----------
+const OPENROUTER_BASE = "https://openrouter.ai/api/v1";
+let freePool = { at: 0, models: [] };
+
+function openRouterKey(env) {
+  return String(env.OPENROUTER_API_KEY || "").trim();
+}
+
+async function openRouterFreeModels(env) {
+  const key = openRouterKey(env);
+  if (!key) return [];
+  if (freePool.models.length && Date.now() - freePool.at < 5 * 60 * 1000) return freePool.models;
+  try {
+    const res = await fetch(`${OPENROUTER_BASE}/models`, { headers: { authorization: `Bearer ${key}` } });
+    if (!res.ok) return freePool.models;
+    const data = await res.json();
+    const models = (data?.data || [])
+      .filter((m) => String(m?.pricing?.prompt ?? "") === "0" && String(m?.pricing?.completion ?? "") === "0")
+      .map((m) => ({ id: m.id, name: m.name || m.id, context: m.context_length || 0 }));
+    if (models.length) freePool = { at: Date.now(), models };
+    return freePool.models;
+  } catch {
+    return freePool.models;
+  }
+}
+
+async function callOpenRouter(env, modelId, { system, prompt }) {
+  const key = openRouterKey(env);
+  const messages = [];
+  if (system) messages.push({ role: "system", content: system });
+  messages.push({ role: "user", content: prompt });
+  const response = await fetch(`${OPENROUTER_BASE}/chat/completions`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${key}`,
+      "HTTP-Referer": "https://app.fsmarketing.pro",
+      "X-Title": "FS Marketing"
+    },
+    body: JSON.stringify({ model: modelId, messages })
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    const error = new Error(`OpenRouter ${modelId} error ${response.status}: ${text.slice(0, 200)}`);
+    error.status = response.status;
+    throw error;
+  }
+  const payload = await response.json();
+  const content = payload?.choices?.[0]?.message?.content;
+  if (!content) throw new Error(`OpenRouter ${modelId} returned an empty completion`);
+  return content;
+}
+
+/** Try each free model in turn; a 429/402/5xx on one rotates to the next. */
+async function callOpenRouterRotating(env, input, preferred) {
+  const pool = await openRouterFreeModels(env);
+  const ids = [];
+  if (preferred) ids.push(preferred);
+  for (const m of pool) if (!ids.includes(m.id)) ids.push(m.id);
+  if (!ids.length) throw new Error("OpenRouter returned no free models for this key.");
+  const failures = [];
+  for (const id of ids) {
+    try {
+      const text = await callOpenRouter(env, id, input);
+      return { text, model: id };
+    } catch (error) {
+      failures.push(`${id} -> ${String(error?.message || error).slice(0, 140)}`);
+    }
+  }
+  throw new Error(`Every OpenRouter free model failed (${failures.length}): ${failures.join(" | ")}`);
+}
+
 const AUTO_ORDER = ["Standard", "Professional", "Ultimate", "Qwen 4 Max", "Qwen 3.8 27B", "Qwen 4 Max Pro"];
 
 function providerKey(env, route) {
@@ -42,16 +115,23 @@ function providerModel(env, route) {
 }
 
 function pickRoute(env, requested) {
+  const orKey = openRouterKey(env);
   const wanted = typeof requested === "string" && MODEL_ROUTES[requested] ? requested : "Auto";
+  if (wanted === "OpenRouter Free") {
+    return { requested: wanted, route: MODEL_ROUTES[wanted], configured: Boolean(orKey), openRouter: true };
+  }
   if (wanted !== "Auto") {
     const route = MODEL_ROUTES[wanted];
-    return { requested: wanted, route, configured: Boolean(providerKey(env, route)) };
+    if (providerKey(env, route)) return { requested: wanted, route, configured: true };
+    if (orKey) return { requested: wanted, route, configured: true, openRouter: true };
+    return { requested: wanted, route, configured: false };
   }
   for (const id of AUTO_ORDER) {
     if (providerKey(env, MODEL_ROUTES[id])) {
       return { requested: "Auto", route: MODEL_ROUTES[id], configured: true };
     }
   }
+  if (orKey) return { requested: "Auto", route: MODEL_ROUTES.Standard, configured: true, openRouter: true };
   return { requested: "Auto", route: MODEL_ROUTES.Standard, configured: false };
 }
 
@@ -222,12 +302,15 @@ export async function handleSpaApi(request, env) {
     const models = Object.keys(MODEL_ROUTES).map((id) => {
       const route = MODEL_ROUTES[id];
       const available =
-        id === "Auto"
-          ? AUTO_ORDER.some((other) => Boolean(providerKey(env, MODEL_ROUTES[other])))
-          : Boolean(providerKey(env, route));
+        id === "OpenRouter Free"
+          ? Boolean(openRouterKey(env))
+          : id === "Auto"
+            ? AUTO_ORDER.some((other) => Boolean(providerKey(env, MODEL_ROUTES[other]))) || Boolean(openRouterKey(env))
+            : Boolean(providerKey(env, route)) || Boolean(openRouterKey(env));
       return { id, provider: route.provider, available };
     });
-    return json({ ok: true, default: "Auto", models });
+    const freeModels = await openRouterFreeModels(env);
+    return json({ ok: true, default: "Auto", models, freeModels });
   }
 
   if (path === "/api/rea/blueprint" && method === "GET") {
@@ -260,17 +343,32 @@ export async function handleSpaApi(request, env) {
     } catch {
       body = {};
     }
-    const { requested, route, configured } = pickRoute(env, body.model);
+    const { requested, route, configured, openRouter } = pickRoute(env, body.model);
     if (!configured) return sse([["error", { message: notConnectedMessage(requested) }]]);
     const message = String(body.message || "").trim();
     const agent = body.agent || {};
     if (!message) return sse([["error", { message: "Please enter a message or attach a file." }]]);
-    const model = providerModel(env, route);
+    let model = providerModel(env, route);
     try {
-      const text = await generate(env, route, {
+      const input = {
         system: agent.systemPrompt || `You are ${agent.name || "Accio Assistant"}, an AI sourcing and marketing copilot.`,
         prompt: message
-      });
+      };
+      let text;
+      if (openRouter) {
+        const result = await callOpenRouterRotating(env, input, route.defaultModel || "");
+        text = result.text;
+        model = result.model;
+      } else {
+        try {
+          text = await generate(env, route, input);
+        } catch (primaryError) {
+          if (!openRouterKey(env)) throw primaryError;
+          const fallback = await callOpenRouterRotating(env, input, "");
+          text = fallback.text;
+          model = fallback.model;
+        }
+      }
       if (path === "/api/group/stream") {
         return sse([
           ["agent_start", { agentId: agent.id || "agent", agentName: agent.name || "Accio Assistant", model, requestedModel: requested }],
@@ -300,15 +398,30 @@ export async function handleSpaApi(request, env) {
     } catch {
       body = {};
     }
-    const { requested, route, configured } = pickRoute(env, body.model);
+    const { requested, route, configured, openRouter } = pickRoute(env, body.model);
     if (!configured) return json({ error: notConnectedMessage(requested) }, 503);
     const prompt = `Task: ${path}\nRequest payload:\n${JSON.stringify(body).slice(0, 6000)}\n\nRespond with the requested structured result for the FSMarketing Accio Work clone.`;
     try {
-      const text = await generate(env, route, { prompt });
+      let text;
+      let usedModel = providerModel(env, route);
+      if (openRouter) {
+        const result = await callOpenRouterRotating(env, { prompt }, route.defaultModel || "");
+        text = result.text;
+        usedModel = result.model;
+      } else {
+        try {
+          text = await generate(env, route, { prompt });
+        } catch (primaryError) {
+          if (!openRouterKey(env)) throw primaryError;
+          const fallback = await callOpenRouterRotating(env, { prompt }, "");
+          text = fallback.text;
+          usedModel = fallback.model;
+        }
+      }
       return json({
         ok: true,
         text,
-        model: providerModel(env, route),
+        model: usedModel,
         requestedModel: requested,
         generatedAt: new Date().toISOString()
       });
