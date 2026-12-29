@@ -557,6 +557,30 @@ export default function App() {
     },
     onOpenAgentChat: handleOpenAgentChat,
     onOpenCreateGroup: () => setCreateGroupOpen(true),
+    onRenameGroup: (id: string, name: string) => {
+      setState((prev) => ({
+        ...prev,
+        groups: prev.groups.map((g) => (g.id === id ? { ...g, name } : g)),
+      }));
+      showToast('Group renamed');
+    },
+    onDeleteGroup: (id: string) => {
+      setState((prev) => ({ ...prev, groups: prev.groups.filter((g) => g.id !== id) }));
+      showToast('Group deleted');
+    },
+    onPinGroup: (id: string) => {
+      setState((prev) => {
+        const target = prev.groups.find((g) => g.id === id);
+        if (!target) return prev;
+        return { ...prev, groups: [target, ...prev.groups.filter((g) => g.id !== id)] };
+      });
+      showToast('Group pinned to top');
+    },
+    onShareGroup: (id: string) => {
+      const url = `${window.location.origin}/?group=${encodeURIComponent(id)}`;
+      navigator.clipboard?.writeText(url).catch(() => {});
+      showToast('Session link copied');
+    },
     pinnedMoreItems: state.pinnedMoreItems,
     onOpenCustomizeSidebar: () => setCustomizeSidebarOpen(true),
     onOpenDesktopModal: () => setDesktopModalOpen(true),
@@ -613,7 +637,7 @@ export default function App() {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <span className="font-bold text-[15px] text-[#111827] dark:text-white">Accio Work</span>
+          <span className="font-bold text-[15px] text-[#111827] dark:text-white">FS Marketing</span>
           <span className="w-8" />
         </div>
 
@@ -724,6 +748,8 @@ export default function App() {
             }}
             onOpenCreateGroup={() => setCreateGroupOpen(true)}
             onOpenDesign={() => setActiveSection('design')}
+            plugins={state.plugins}
+            skills={state.skills}
           />
         )}
 
@@ -735,6 +761,15 @@ export default function App() {
             skills={state.skills}
             connectors={state.connectors}
             onTogglePlugin={togglePlugin}
+            onUpdateSkill={(id) => {
+              setState((prev) => ({
+                ...prev,
+                skills: prev.skills.map((sk) =>
+                  sk.id === id ? { ...sk, updateAvailable: false } : sk
+                ),
+              }));
+              showToast('Skill updated');
+            }}
             onInstallPlugin={(id) => {
               setState((prev) => ({
                 ...prev,

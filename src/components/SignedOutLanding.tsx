@@ -121,7 +121,7 @@ export function SignedOutLanding({
                 onChange={(e) => setDraft(e.target.value)}
                 onFocus={onRequireLogin}
                 rows={2}
-                placeholder={t('How can Accio Work help my business?', 'Accio Work 可以如何帮助我的生意？')}
+                placeholder={t('How can FS Marketing help my business?', 'Accio Work 可以如何帮助我的生意？')}
                 className="w-full resize-none bg-transparent px-1.5 pt-1.5 text-[14px] leading-6 text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
               />
               <div className="mt-1 flex items-center justify-between gap-3">

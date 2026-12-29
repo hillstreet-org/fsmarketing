@@ -9,9 +9,10 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { Agent, AgentGroup } from '../types';
+import type { Agent, AgentGroup, PluginItem, SkillItem } from '../types';
 import { ASSET_IMAGES } from '../data/seed';
 import { AgentAvatar } from './AgentAvatar';
+import { CreateAgentWizard } from './CreateAgentWizard';
 
 interface AgentsViewProps {
   agents: Agent[];
@@ -21,6 +22,8 @@ interface AgentsViewProps {
   onToggleInstallAgent: (agentId: string) => void;
   onOpenCreateGroup: () => void;
   onOpenDesign: () => void;
+  plugins?: PluginItem[];
+  skills?: SkillItem[];
 }
 
 export function AgentsView({
@@ -31,6 +34,8 @@ export function AgentsView({
   onToggleInstallAgent,
   onOpenCreateGroup,
   onOpenDesign,
+  plugins = [],
+  skills = [],
 }: AgentsViewProps) {
   const [tab, setTab] = useState<'my' | 'marketplace'>('marketplace');
   const [search, setSearch] = useState('');
@@ -60,32 +65,11 @@ export function AgentsView({
     return true;
   });
 
-  const handleSubmitAgent = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    onCreateAgent({
-      name: newName.trim(),
-      handle: `@${newName.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-      role: newRole.trim() || 'Specialist AI employee',
-      description:
-        newDescription.trim() ||
-        'Custom autonomous assistant configured with your workspace playbooks and plugins.',
-      category: newCategory,
-      badge: 'New',
-      accentColor: '#10B981',
-      avatarType: 'initials',
-      systemPrompt:
-        newPrompt.trim() ||
-        `You are ${newName.trim()}, a helpful specialist inside Accio Work.`,
-      defaultPlugins: ['documents', 'sourcing-toolkit'],
-    });
-    setNewName('');
-    setNewRole('');
-    setNewDescription('');
-    setNewPrompt('');
-    setCreateOpen(false);
+  const handleCreate = (payload: Omit<Agent, 'id' | 'verified' | 'installed' | 'featured'>) => {
+    onCreateAgent(payload);
     setTab('my');
   };
+
 
   return (
     <div className="flex-1 h-full overflow-y-auto bg-[#0E0E0F] px-8 py-6">
@@ -309,109 +293,14 @@ export function AgentsView({
         </div>
       </div>
 
-      {/* Create Agent Modal */}
-      {createOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="w-full max-w-[480px] rounded-2xl bg-[#18181B] border border-[#2E2E35] p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-[17px] font-semibold text-white">Create custom agent</h2>
-              <button
-                type="button"
-                onClick={() => setCreateOpen(false)}
-                className="text-[#71717A] hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmitAgent} className="space-y-4">
-              <div>
-                <label className="block text-[12px] font-medium text-[#A1A1AA] mb-1">
-                  Agent name
-                </label>
-                <input
-                  required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder="e.g., Shopify CRO Specialist"
-                  className="w-full h-10 px-3 rounded-xl bg-[#111113] border border-[#2D2D34] text-[13.5px] text-white focus:outline-none focus:border-[#00A66C]"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[12px] font-medium text-[#A1A1AA] mb-1">
-                    Specialty role
-                  </label>
-                  <input
-                    value={newRole}
-                    onChange={(e) => setNewRole(e.target.value)}
-                    placeholder="Conversion & landing pages"
-                    className="w-full h-10 px-3 rounded-xl bg-[#111113] border border-[#2D2D34] text-[13.5px] text-white focus:outline-none focus:border-[#00A66C]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[12px] font-medium text-[#A1A1AA] mb-1">
-                    Category
-                  </label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value as Agent['category'])}
-                    className="w-full h-10 px-3 rounded-xl bg-[#111113] border border-[#2D2D34] text-[13.5px] text-white focus:outline-none focus:border-[#00A66C]"
-                  >
-                    <option value="Custom">Custom</option>
-                    <option value="Sourcing">Sourcing</option>
-                    <option value="E-Commerce">E-Commerce</option>
-                    <option value="Creative">Creative</option>
-                    <option value="Research">Research</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-medium text-[#A1A1AA] mb-1">
-                  Description
-                </label>
-                <input
-                  value={newDescription}
-                  onChange={(e) => setNewDescription(e.target.value)}
-                  placeholder="What does this agent handle?"
-                  className="w-full h-10 px-3 rounded-xl bg-[#111113] border border-[#2D2D34] text-[13.5px] text-white focus:outline-none focus:border-[#00A66C]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-medium text-[#A1A1AA] mb-1">
-                  System instructions
-                </label>
-                <textarea
-                  rows={4}
-                  value={newPrompt}
-                  onChange={(e) => setNewPrompt(e.target.value)}
-                  placeholder="Define tone, output structure, and decision rules..."
-                  className="w-full p-3 rounded-xl bg-[#111113] border border-[#2D2D34] text-[13.5px] text-white focus:outline-none focus:border-[#00A66C]"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(false)}
-                  className="h-9 px-4 rounded-full bg-[#25252B] text-[#E4E4E7] text-[13px] font-medium"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="h-9 px-5 rounded-full bg-[#00A66C] hover:bg-[#059669] text-white text-[13px] font-semibold"
-                >
-                  Create agent
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Create Agent wizard */}
+      <CreateAgentWizard
+        open={createOpen}
+        plugins={plugins}
+        skills={skills}
+        onClose={() => setCreateOpen(false)}
+        onCreate={handleCreate}
+      />
     </div>
   );
 }

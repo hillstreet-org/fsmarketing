@@ -46,6 +46,7 @@ interface PluginsHubProps {
   onDeleteSkill?: (id: string) => void;
   onUpdateConnector: (id: string, patch: Partial<ConnectorItem>) => void;
   onInstallPlugin?: (id: string) => void;
+  onUpdateSkill?: (id: string) => void;
 }
 
 export function PluginsHub({
@@ -63,6 +64,7 @@ export function PluginsHub({
   onDeleteSkill,
   onUpdateConnector,
   onInstallPlugin,
+  onUpdateSkill,
 }: PluginsHubProps) {
   const [pluginView, setPluginView] = useState<'my' | 'marketplace'>('marketplace');
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -692,6 +694,7 @@ export function PluginsHub({
                           {skill.updateAvailable && (
                             <button
                               type="button"
+                              onClick={() => onUpdateSkill?.(skill.id)}
                               className="text-[11.5px] text-[#60A5FA] hover:text-[#93C5FD] shrink-0"
                             >
                               Update

@@ -154,16 +154,15 @@ const DOMAIN_FILTERS: Array<{ slug: string; label: string }> = [
   }),
 ];
 
-function CardTile({ card }: { card: AgentHubCard }) {
+function CardTile({ card, onOpen }: { card: AgentHubCard; onOpen?: (c: AgentHubCard) => void }) {
   const href = `${AGENT_HUB_URL}/space/${encodeURIComponent(card.namespace)}/${encodeURIComponent(card.slug)}`;
   const shownLabels = card.labels.slice(0, 3);
   const extraLabels = card.labels.length - shownLabels.length;
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="group flex flex-col rounded-2xl border border-[#E5E7EB] dark:border-[#2C2C33] bg-white dark:bg-[#18181C] p-4 transition-colors hover:border-[#1EAD6F]/60 dark:hover:border-[#00A66C]/60"
+    <button
+      type="button"
+      onClick={() => onOpen?.(card)}
+      className="group flex flex-col text-left rounded-2xl border border-[#E5E7EB] dark:border-[#2C2C33] bg-white dark:bg-[#18181C] p-4 transition-colors hover:border-[#1EAD6F]/60 dark:hover:border-[#00A66C]/60"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -215,7 +214,7 @@ function CardTile({ card }: { card: AgentHubCard }) {
           {card.badge}
         </span>
       </div>
-    </a>
+    </button>
   );
 }
 
@@ -249,6 +248,7 @@ export function AgentHubView() {
   const [installOpen, setInstallOpen] = useState(true);
   const [catalogue, setCatalogue] = useState<CardsModule | null>(null);
   const [catalogueFailed, setCatalogueFailed] = useState(false);
+  const [detailCard, setDetailCard] = useState<AgentHubCard | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   // The full catalogue (790 rows) lives in its own module so it is fetched as a
@@ -544,7 +544,7 @@ export function AgentHubView() {
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {filtered.slice(0, visible).map((card) => (
-                  <CardTile key={card.id} card={card} />
+                  <CardTile key={card.id} card={card} onOpen={setDetailCard} />
                 ))}
               </div>
               <div className="mt-4 flex flex-col items-center gap-2">
@@ -808,6 +808,71 @@ export function AgentHubView() {
           </div>
         </section>
       </div>
+      {detailCard && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/60" onClick={() => setDetailCard(null)}>
+          <aside
+            className="h-full w-full max-w-[440px] overflow-y-auto bg-white dark:bg-[#141416] border-l border-[#E5E7EB] dark:border-[#2C2C33] p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="text-[11px] font-semibold uppercase tracking-wide text-[#0F7A4B] dark:text-[#4ADE80]">
+                  {detailCard.kind === 'agent' ? 'Agent' : 'Skill'}
+                </span>
+                <h2 className="mt-1 text-[19px] font-semibold text-[#111827] dark:text-white">
+                  {detailCard.name}
+                </h2>
+                <p className="text-[12px] text-[#71717A] dark:text-[#8E8E98] mt-1">
+                  {detailCard.author} · {detailCard.version} · {detailCard.downloads} downloads
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailCard(null)}
+                aria-label="Close detail"
+                className="text-[#71717A] hover:text-[#111827] dark:hover:text-white text-[20px] leading-none"
+              >
+                ×
+              </button>
+            </div>
+
+            <p className="mt-4 text-[13.5px] leading-6 text-[#374151] dark:text-[#D4D4D8] whitespace-pre-line">
+              {detailCard.description}
+            </p>
+
+            {detailCard.labels.length > 0 && (
+              <div className="mt-4 flex flex-wrap gap-1.5">
+                {detailCard.labels.map((label) => (
+                  <span
+                    key={label}
+                    className="rounded bg-[#F4F4F5] dark:bg-[#232329] px-2 py-0.5 text-[11px] text-[#52525B] dark:text-[#A1A1AA]"
+                  >
+                    {label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-6 flex flex-col gap-2">
+              <a
+                href={`${AGENT_HUB_URL}/space/${encodeURIComponent(detailCard.namespace)}/${encodeURIComponent(detailCard.slug)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-10 rounded-xl bg-[#10B981] hover:bg-[#059669] text-white text-[13px] font-semibold flex items-center justify-center"
+              >
+                Open on Agent Hub
+              </a>
+              <button
+                type="button"
+                onClick={() => setDetailCard(null)}
+                className="h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2C2C33] text-[13px] text-[#374151] dark:text-[#D4D4D8]"
+              >
+                Close
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
     </div>
   );
 }

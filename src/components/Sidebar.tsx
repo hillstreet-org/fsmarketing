@@ -29,6 +29,10 @@ import {
   Headphones,
   Calculator,
   Store,
+  MoreHorizontal,
+  Pin,
+  Share2,
+  Pencil,
 } from 'lucide-react';
 import type { Agent, AgentGroup, NavSection, TaskThread } from '../types';
 import { AgentAvatar } from './AgentAvatar';
@@ -47,6 +51,10 @@ interface SidebarProps {
   onDeleteThread: (threadId: string) => void;
   onOpenAgentChat: (agentId: string) => void;
   onOpenCreateGroup: () => void;
+  onRenameGroup?: (id: string, name: string) => void;
+  onDeleteGroup?: (id: string) => void;
+  onPinGroup?: (id: string) => void;
+  onShareGroup?: (id: string) => void;
   pinnedMoreItems: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub' | 'docs'>;
   onOpenCustomizeSidebar: () => void;
   onOpenDesktopModal: () => void;
@@ -88,6 +96,10 @@ export function Sidebar({
   onDeleteThread,
   onOpenAgentChat,
   onOpenCreateGroup,
+  onRenameGroup,
+  onDeleteGroup,
+  onPinGroup,
+  onShareGroup,
   pinnedMoreItems,
   onOpenCustomizeSidebar,
   onOpenDesktopModal,
@@ -101,6 +113,9 @@ export function Sidebar({
   onToggleTheme,
   profile,
 }: SidebarProps) {
+  const [groupMenuId, setGroupMenuId] = useState<string | null>(null);
+  const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState('');
   const locale = useLocale();
   const [sidebarMode, setSidebarMode] = useState<'agent' | 'group'>('agent');
   const [moreOpen, setMoreOpen] = useState(false);
@@ -251,7 +266,7 @@ export function Sidebar({
             className="text-[18px] font-bold tracking-tight text-[#111827] dark:text-white whitespace-nowrap shrink-0"
             style={{ fontFamily: 'var(--font-display)' }}
           >
-            Accio Work
+            FS Marketing
           </button>
           <div className="flex items-center gap-1">
             <button
@@ -547,26 +562,134 @@ export function Sidebar({
               {groups.map((grp) => {
                 const grpThread = threads.find((t) => t.mode === 'group' && t.groupId === grp.id);
                 const isActive = activeSection === 'chat' && grpThread && activeThreadId === grpThread.id;
+                const members = grp.agentIds
+                  .map((id) => agents.find((a) => a.id === id))
+                  .filter(Boolean)
+                  .slice(0, 2) as Agent[];
                 return (
-                  <button
-                    key={grp.id}
-                    type="button"
-                    onClick={() => {
-                      if (grpThread) {
-                        onSelectThread(grpThread.id);
-                      } else {
-                        onSelectSection('agents');
-                      }
-                    }}
-                    className={`w-full flex flex-col items-start px-3 py-2 rounded-lg text-left transition-colors ${
-                      isActive ? 'bg-[#27272D] text-white' : 'hover:bg-[#1E1E22] text-[#D4D4D8]'
-                    }`}
-                  >
-                    <span className="text-[12.5px] font-medium truncate w-full">{grp.name}</span>
-                    <span className="text-[11px] text-[#71717A] tabular-nums">
-                      {grp.agentIds.length} agents
-                    </span>
-                  </button>
+                  <div key={grp.id} className="relative group/grp">
+                    <div
+                      className={`flex items-center gap-1 rounded-lg transition-colors ${
+                        isActive ? 'bg-[#27272D]' : 'hover:bg-[#1E1E22]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (grpThread) {
+                            onSelectThread(grpThread.id);
+                          } else {
+                            onSelectSection('agents');
+                          }
+                        }}
+                        className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 text-left"
+                      >
+                        <span className="flex -space-x-1.5 shrink-0">
+                          {members.map((m) => (
+                            <span
+                              key={m.id}
+                              className="w-4 h-4 rounded-full ring-1 ring-[#141416] flex items-center justify-center text-[8px] font-bold text-white"
+                              style={{ backgroundColor: m.accentColor || '#10B981' }}
+                            >
+                              {m.name.slice(0, 1).toUpperCase()}
+                            </span>
+                          ))}
+                        </span>
+                        {renamingGroupId === grp.id ? (
+                          <input
+                            autoFocus
+                            value={renameValue}
+                            onChange={(e) => setRenameValue(e.target.value)}
+                            onClick={(e) => e.stopPropagation()}
+                            onBlur={() => {
+                              if (renameValue.trim()) onRenameGroup?.(grp.id, renameValue.trim());
+                              setRenamingGroupId(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                if (renameValue.trim()) onRenameGroup?.(grp.id, renameValue.trim());
+                                setRenamingGroupId(null);
+                              }
+                              if (e.key === 'Escape') setRenamingGroupId(null);
+                            }}
+                            className="min-w-0 flex-1 bg-[#111113] border border-[#3A3A44] rounded px-1.5 py-0.5 text-[12px] text-white focus:outline-none"
+                          />
+                        ) : (
+                          <span className="min-w-0 flex-1">
+                            <span className={`block text-[12.5px] font-medium truncate ${
+                              isActive ? 'text-white' : 'text-[#D4D4D8]'
+                            }`}>
+                              {grp.name}
+                            </span>
+                            <span className="block text-[11px] text-[#71717A] tabular-nums">
+                              {grp.agentIds.length} agents
+                            </span>
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Group options for ${grp.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setGroupMenuId((prev) => (prev === grp.id ? null : grp.id));
+                        }}
+                        className="w-7 h-7 mr-1 rounded-md flex items-center justify-center text-[#8E8E98] hover:text-white hover:bg-[#2A2A31] opacity-0 group-hover/grp:opacity-100 focus:opacity-100"
+                      >
+                        <MoreHorizontal className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {groupMenuId === grp.id && (
+                      <div className="absolute right-1 top-9 z-40 w-[168px] rounded-xl bg-[#1D1D21] border border-[#2E2E35] shadow-2xl py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onPinGroup?.(grp.id);
+                            setGroupMenuId(null);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] text-[#D4D4D8] hover:bg-[#26262C]"
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                          Pin
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onShareGroup?.(grp.id);
+                            setGroupMenuId(null);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] text-[#D4D4D8] hover:bg-[#26262C]"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          Share session
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingGroupId(grp.id);
+                            setRenameValue(grp.name);
+                            setGroupMenuId(null);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] text-[#D4D4D8] hover:bg-[#26262C]"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Rename
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteGroup?.(grp.id);
+                            setGroupMenuId(null);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] text-[#F87171] hover:bg-[#2A1A1A]"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -810,7 +933,7 @@ export function Sidebar({
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-[#27272A] dark:text-[#E4E4E7] hover:bg-[#F4F4F4] dark:hover:bg-[#24242A]"
               >
                 <Info className="w-4 h-4 text-[#71717A] dark:text-[#A1A1AA]" />
-                <span>About Accio Work</span>
+                <span>About FS Marketing</span>
               </button>
               <div className="my-1 border-t border-[#EEEEEE] dark:border-[#2A2A31]" />
               <button
