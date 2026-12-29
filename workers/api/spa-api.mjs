@@ -240,7 +240,92 @@ async function generate(env, route, input) {
   return callGemini(env, route, input);
 }
 
-export async function handleSpaApi(request, env) {
+// ---- Langfuse tracing via OTLP (best-effort; never breaks the chat response) --
+function langfuseAuth(env) {
+  const pk = String(env.LANGFUSE_PUBLIC_KEY || "").trim();
+  const sk = String(env.LANGFUSE_SECRET_KEY || "").trim();
+  const base = String(env.LANGFUSE_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (!pk || !sk || !base) return null;
+  return { base, header: "Basic " + btoa(`${pk}:${sk}`) };
+}
+
+function hexId(bytes) {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function otlpAttr(key, value) {
+  return { key, value: { stringValue: String(value) } };
+}
+
+async function traceLangfuse(env, { name, input, output, model, requestedModel, error, startTime, endTime }) {
+  const auth = langfuseAuth(env);
+  if (!auth) return;
+  try {
+    const traceId = hexId(16);
+    const rootSpanId = hexId(8);
+    const genSpanId = hexId(8);
+    const startNs = String(Date.parse(startTime) * 1e6);
+    const endNs = String(Date.parse(endTime) * 1e6);
+    const payload = {
+      resourceSpans: [
+        {
+          resource: { attributes: [otlpAttr("service.name", "fsmarketing-api")] },
+          scopeSpans: [
+            {
+              scope: { name: "fsmarketing" },
+              spans: [
+                {
+                  traceId,
+                  spanId: rootSpanId,
+                  name,
+                  kind: 1,
+                  startTimeUnixNano: startNs,
+                  endTimeUnixNano: endNs,
+                  attributes: [
+                    otlpAttr("langfuse.trace.name", name),
+                    otlpAttr("langfuse.environment", "production"),
+                    otlpAttr("langfuse.observation.input", input || ""),
+                    otlpAttr("langfuse.observation.output", error ? "" : output || ""),
+                    otlpAttr("langfuse.trace.metadata.requestedModel", requestedModel || ""),
+                    otlpAttr("langfuse.trace.metadata.error", error || "")
+                  ]
+                },
+                {
+                  traceId,
+                  spanId: genSpanId,
+                  parentSpanId: rootSpanId,
+                  name: "chat-completion",
+                  kind: 1,
+                  startTimeUnixNano: startNs,
+                  endTimeUnixNano: endNs,
+                  attributes: [
+                    otlpAttr("langfuse.observation.type", "generation"),
+                    otlpAttr("langfuse.observation.model.name", model || ""),
+                    otlpAttr("langfuse.observation.input", input || ""),
+                    otlpAttr("langfuse.observation.output", error ? "" : output || ""),
+                    otlpAttr("langfuse.observation.level", error ? "ERROR" : "DEFAULT"),
+                    otlpAttr("langfuse.observation.status_message", error || "")
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    };
+    await fetch(`${auth.base}/api/public/otel/v1/traces`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: auth.header },
+      body: JSON.stringify(payload)
+    });
+  } catch {
+    /* tracing is best-effort */
+  }
+}
+
+export async function handleSpaApi(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const method = request.method;
@@ -349,6 +434,8 @@ export async function handleSpaApi(request, env) {
     const agent = body.agent || {};
     if (!message) return sse([["error", { message: "Please enter a message or attach a file." }]]);
     let model = providerModel(env, route);
+    const startTime = new Date().toISOString();
+    const traceName = path === "/api/group/stream" ? "group-stream" : "chat-stream";
     try {
       const input = {
         system: agent.systemPrompt || `You are ${agent.name || "Accio Assistant"}, an AI sourcing and marketing copilot.`,
@@ -369,6 +456,7 @@ export async function handleSpaApi(request, env) {
           model = fallback.model;
         }
       }
+      await traceLangfuse(env, { name: traceName, input: message, output: text, model, requestedModel: requested, startTime, endTime: new Date().toISOString() });
       if (path === "/api/group/stream") {
         return sse([
           ["agent_start", { agentId: agent.id || "agent", agentName: agent.name || "Accio Assistant", model, requestedModel: requested }],
@@ -383,6 +471,7 @@ export async function handleSpaApi(request, env) {
         ["done", { ok: true, model, requestedModel: requested }]
       ]);
     } catch (error) {
+      await traceLangfuse(env, { name: traceName, input: message, output: "", model, requestedModel: requested, error: String(error?.message || error), startTime, endTime: new Date().toISOString() });
       return sse([["error", { message: String(error?.message || error) }]]);
     }
   }
