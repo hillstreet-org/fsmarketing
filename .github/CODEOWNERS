@@ -1,0 +1,4 @@
+# Default owners for everything in the repo. Branch protection on `main`
+# requires one approving review, and "Require review from Code Owners" is on,
+# so every PR needs an approval from one of these owners.
+* @master-kanor

@@ -97,6 +97,41 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/deploy-worker.mjs --worker fsmarketing-web --dir workers/web --main index.mjs --modules index.mjs
 
+  # Builds the SPA and publishes it to R2 under `site/`, which is where
+  # fsmarketing-api reads the app shell and its hashed assets from.
+  publish-site:
+    needs: [cloudflare-edge]
+    if: github.event_name == 'push' && vars.DEPLOY_CF_WORKER == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          command: --version
+      - name: Publish SPA bundle to R2 (site/)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          R2_BUCKET: fsmarketing-os
+        run: node scripts/publish-site.mjs --dir dist --prefix site
+      - name: Failure alert
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          FAILED_JOB: publish-site
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ci-alert.mjs
+
   # Runs after the Worker deploys: proves the live surface answers correctly
   # (AgentCard, auth gate, a real SendMessage, scheduler state, MCP tools).
   post-deploy-smoke:
@@ -112,6 +147,14 @@ jobs:
         env:
           A2A_TOKEN: ${{ secrets.A2A_TOKEN }}
         run: node scripts/smoke-live.mjs
+      - name: Close resolved ci-alert issues
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ci-alert-close.mjs
       - name: Failure alert
         if: failure()
         env:

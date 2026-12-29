@@ -36,6 +36,14 @@ jobs:
         run: |
           echo "simulate_failure requested"
           exit 1
+      - name: Close resolved ci-alert issues
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ci-alert-close.mjs
       - name: Failure alert
         if: failure()
         env:
