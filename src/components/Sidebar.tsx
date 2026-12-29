@@ -51,7 +51,9 @@ interface SidebarProps {
   onOpenAccountModal: (tab: 'plan' | 'settings' | 'about' | 'help' | 'tutorials' | 'preferences') => void;
   onOpenAuthModal: () => void;
   signedIn: boolean;
+  authReady: boolean;
   onOpenLogin: () => void;
+  onSignOut: () => void;
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   profile: {
@@ -90,6 +92,8 @@ export function Sidebar({
   onOpenAccountModal,
   onOpenAuthModal,
   signedIn,
+  authReady,
+  onSignOut,
   onOpenLogin,
   theme,
   onToggleTheme,
@@ -565,7 +569,8 @@ export function Sidebar({
             <button
               type="button"
               onClick={onOpenLogin}
-              className="w-full h-10 rounded-full bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[13.5px] font-medium hover:opacity-90 transition-opacity"
+              disabled={!authReady}
+              className="w-full h-10 rounded-full bg-[#111827] dark:bg-white text-white dark:text-[#111827] text-[13.5px] font-medium hover:opacity-90 disabled:opacity-60 transition-opacity"
             >
               登录 / 注册
             </button>
@@ -708,12 +713,12 @@ export function Sidebar({
                 type="button"
                 onClick={() => {
                   setAccountOpen(false);
-                  onOpenAccountModal('settings');
+                  onSignOut();
                 }}
                 className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-[#DC2626] dark:text-[#F87171] hover:bg-[#FEF2F2] dark:hover:bg-[#24242A]"
               >
                 <LogOut className="w-4 h-4" />
-                <span>Manage Session</span>
+                <span>Sign out</span>
               </button>
             </div>
           )}

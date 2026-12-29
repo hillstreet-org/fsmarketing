@@ -31,6 +31,17 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        // Two HTML entries: the workspace app (index.html, served on
+        // app.fsmarketing.pro) and the public marketing page (landing.html,
+        // served on fsmarketing.pro).
+        input: {
+          main: path.resolve(rootDir, 'index.html'),
+          landing: path.resolve(rootDir, 'landing.html'),
+        },
+      },
+    },
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {

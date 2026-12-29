@@ -28,10 +28,11 @@ import { TutorialsView } from './components/TutorialsView';
 import { AgentHubView } from './components/AgentHubView';
 import { SignedOutLanding } from './components/SignedOutLanding';
 import { LoginModal } from './components/LoginModal';
+import { SSOCallback } from './components/SSOCallback';
+import { useAuth, useClerk, useUser } from '@clerk/react';
 import type { ComposerAttachment } from './components/Composer';
 import {
   AccountModal,
-  AuthModal,
   CreateGroupModal,
   CustomizeSidebarModal,
   DesktopModal,
@@ -39,7 +40,6 @@ import {
 
 const STORAGE_KEY = 'accio-work-workspace-v1';
 const THEME_KEY = 'fsmarketing-theme';
-const SIGNED_IN_KEY = 'fsmarketing-signed-in';
 
 function loadInitialTheme(): 'dark' | 'light' {
   try {
@@ -104,15 +104,34 @@ export default function App() {
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
   const [customizeSidebarOpen, setCustomizeSidebarOpen] = useState(false);
   const [desktopModalOpen, setDesktopModalOpen] = useState(false);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [signedIn, setSignedIn] = useState<boolean>(() => {
-    try {
-      return localStorage.getItem(SIGNED_IN_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
   const [loginOpen, setLoginOpen] = useState(false);
+  const { isSignedIn, isLoaded: authLoaded } = useAuth();
+  const { user } = useUser();
+  const { signOut } = useClerk();
+  const signedIn = Boolean(isSignedIn);
+
+  // Mirror the Clerk profile onto the workspace profile once signed in.
+  useEffect(() => {
+    if (!user) return;
+    const email = user.primaryEmailAddress?.emailAddress || '';
+    const name =
+      user.fullName || user.username || (email ? email.split('@')[0] : '') || 'Member';
+    setState((prev) =>
+      prev.profile.name === name && prev.profile.email === email
+        ? prev
+        : { ...prev, profile: { ...prev.profile, name, email } }
+    );
+  }, [user]);
+
+  // Complete the OAuth redirect handshake before rendering the workspace.
+  const [oauthCallback, setOauthCallback] = useState(
+    () => typeof window !== 'undefined' && window.location.pathname === '/sso-callback'
+  );
+  useEffect(() => {
+    if (!oauthCallback) return;
+    const timer = window.setTimeout(() => setOauthCallback(false), 15000);
+    return () => window.clearTimeout(timer);
+  }, [oauthCallback]);
   const [accountTab, setAccountTab] = useState<
     'plan' | 'settings' | 'about' | 'help' | 'tutorials' | 'preferences' | null
   >(null);
@@ -524,13 +543,21 @@ export default function App() {
     onOpenCustomizeSidebar: () => setCustomizeSidebarOpen(true),
     onOpenDesktopModal: () => setDesktopModalOpen(true),
     onOpenAccountModal: (tab: typeof accountTab) => setAccountTab(tab),
-    onOpenAuthModal: () => setAuthModalOpen(true),
+    onOpenAuthModal: () => setLoginOpen(true),
     signedIn,
+    authReady: authLoaded,
     onOpenLogin: () => setLoginOpen(true),
+    onSignOut: () => {
+      void signOut({ redirectUrl: '/' });
+    },
     theme,
     onToggleTheme: () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark')),
     profile: state.profile,
   };
+
+  if (oauthCallback) {
+    return <SSOCallback />;
+  }
 
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-white text-[#222222] dark:bg-[#0E0E0F] dark:text-[#F4F4F5]">
@@ -914,7 +941,7 @@ export default function App() {
         onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
         onOpenAuthModal={() => {
           setAccountTab(null);
-          setAuthModalOpen(true);
+          setLoginOpen(true);
         }}
         onUpdateProfile={(patch) =>
           setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }))
@@ -933,12 +960,6 @@ export default function App() {
         open={loginOpen}
         onClose={() => setLoginOpen(false)}
         onSignedIn={(name, email, methodLabel) => {
-          setSignedIn(true);
-          try {
-            localStorage.setItem(SIGNED_IN_KEY, '1');
-          } catch {
-            // ignore storage errors
-          }
           setState((prev) => ({
             ...prev,
             profile: {
@@ -948,19 +969,8 @@ export default function App() {
             },
           }));
           setLoginOpen(false);
-          showToast(`已登录（${methodLabel || '本地会话'}）`);
+          showToast(`已登录（${methodLabel || 'Clerk'}）`);
         }}
-      />
-
-      <AuthModal
-        open={authModalOpen}
-        profile={state.profile}
-        onAuthenticate={(patch, methodLabel) => {
-          setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }));
-          setAuthModalOpen(false);
-          showToast(`Signed in via ${methodLabel} (local session)`);
-        }}
-        onClose={() => setAuthModalOpen(false)}
       />
 
       {/* Subtle Toast */}

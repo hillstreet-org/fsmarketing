@@ -157,3 +157,22 @@ Result: restores the pre-session state where `www` served the app HTML directly 
 4. Decide owners for `docs.`, `status.`, `auth.`, `cdn.`, `oauth.`, `admin.`, `portal.` → attach or remove the dangling records.
 5. Attach `www` as a real custom domain from dashboard/wrangler → then re-verify 301.
 6. Approve moving `CLERK_SECRET_KEY` / `LANGFUSE_SECRET_KEY` to `secret_text`.
+
+---
+
+## Host split + Clerk login (2026-12-29, verified)
+
+| Probe | Result |
+|---|---|
+| `GET https://fsmarketing.pro/` | 200, `<title>FS Marketing — AI agent team for global trade</title>` (public landing, `site/landing.html`) |
+| `GET https://fsmarketing.pro/agents` | 302 → `https://app.fsmarketing.pro/agents` |
+| `GET https://fsmarketing.pro/health` | 200 JSON (`fsmarketing-api`, environment `production`) |
+| `GET https://app.fsmarketing.pro/` | 200, `<title>Accio Work — AI Business Agent Workspace</title>` (workspace SPA) |
+| `GET https://app.fsmarketing.pro/landing.html` | 302 → `https://fsmarketing.pro/` |
+| `GET https://api.fsmarketing.pro/health` | 200 |
+
+- `fsmarketing-api` worker (redeployed via `.tools/deploy_api.py`, bindings preserved from the live settings snapshot) now branches on `Host`: apex serves the landing bundle, `app.` serves the workspace SPA, workspace deep links on the apex 302 to `app.fsmarketing.pro`.
+- `CLERK_AUTHORIZED_PARTIES` was extended to `https://fsmarketing.pro,https://app.fsmarketing.pro,https://admin.fsmarketing.pro`.
+- Clerk instance `clerk.fsmarketing.pro` (production, `ins_3N8dGFftHJiZR9uXj7esOMrk8qS`): `identification_strategies = email_address, oauth_github, oauth_google`; `first_factors = email_code, oauth_google, oauth_github, password`; `phone_number = off`. The login dialog therefore runs the email-code flow through Clerk and states that phone/WeChat are not enabled on the instance.
+- Browser check (headless Chromium, live): `window.Clerk.publishableKey = pk_live_Y2xlcmsuZnNtYXJrZXRpbmcucHJvJA`, `frontendApi = clerk.fsmarketing.pro`, Clerk JS `6.50.6`; submitting an invalid identifier surfaces Clerk's `Identifier is invalid.` in the dialog (HTTP 422 from `clerk.fsmarketing.pro/v1/client/sign_ins`, expected); `/sso-callback` renders the handshake view.
+- Not verified end-to-end: completing a real sign-in (requires a code sent to a mailbox in the Clerk instance).

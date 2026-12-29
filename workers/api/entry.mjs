@@ -312,6 +312,10 @@ const worker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const { pathname } = url;
+    const host = url.hostname.toLowerCase();
+    // Public marketing site lives on the apex; the workspace lives on app.
+    const isApexHost = host === "fsmarketing.pro" || host === "www.fsmarketing.pro";
+    const isAppHost = host === "app.fsmarketing.pro";
     const origin = allowedOrigin(request, env);
     const method = request.method;
 
@@ -382,6 +386,24 @@ const worker = {
       if (handled) return handled;
     }
 
+    // Host split: apex serves the public landing page, app serves the workspace.
+    // Deep links that belong to the workspace are sent to app.fsmarketing.pro.
+    if (isAppHost && pathname === "/landing.html") {
+      return Response.redirect("https://fsmarketing.pro/", 302);
+    }
+    if (
+      isApexHost &&
+      (method === "GET" || method === "HEAD") &&
+      pathname !== "/" &&
+      pathname !== "/index.html" &&
+      pathname !== "/landing.html" &&
+      pathname !== "/health" &&
+      pathname !== "/live" &&
+      !pathname.startsWith("/assets/")
+    ) {
+      return Response.redirect(`https://app.fsmarketing.pro${pathname}${url.search}`, 302);
+    }
+
     // Static SPA (Accio Work clone) published from R2 under the `site/` prefix.
     // Reserved service paths above keep their API semantics; every other GET/HEAD
     // is resolved against the SPA bundle with an HTML navigation fallback.
@@ -393,12 +415,13 @@ const worker = {
       pathname.startsWith("/.well-known/") ||
       pathname.startsWith("/v1/");
     if ((method === "GET" || method === "HEAD") && !isReserved && env.ASSETS) {
+      const indexKey = isApexHost ? "site/landing.html" : "site/index.html";
       const assetPath = pathname === "/" ? "/index.html" : pathname;
-      let object = await env.ASSETS.get(`site${assetPath}`);
+      let object = pathname === "/" ? await env.ASSETS.get(indexKey) : await env.ASSETS.get(`site${assetPath}`);
       if (!object) {
         const accept = request.headers.get("accept") || "";
         if (pathname === "/" || accept.includes("text/html")) {
-          object = await env.ASSETS.get("site/index.html");
+          object = await env.ASSETS.get(indexKey);
         }
       }
       if (object) {

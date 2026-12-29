@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { useSignIn, useSignUp } from '@clerk/react';
+import { CLERK_ENABLED } from '../lib/clerkConfig';
 
 const BANNERS = [
   'https://s.alicdn.com/@img/imgextra/i1/O1CN01p1cCACtizlE2BxNI_!!6000000001000-0-tps-1080-1440.jpg_1200x1200.jpg',
@@ -11,19 +13,22 @@ const BANNERS = [
 
 const SNS = [
   {
+    id: 'google',
+    label: 'Google',
+    strategy: 'oauth_google' as const,
+    icon: 'https://img.alicdn.com/imgextra/i2/O1CN01mVhmgd1xut8GKuadN_!!6000000006504-2-tps-168-168.png',
+  },
+  {
     id: 'alibaba',
     label: 'Alibaba.com',
+    strategy: null,
     icon: 'https://img.alicdn.com/imgextra/i4/O1CN01yVoevM1blnj9FIy9p_!!6000000003506-2-tps-168-168.png',
   },
   {
     id: 'ali1688',
     label: '1688',
+    strategy: null,
     icon: 'https://img.alicdn.com/imgextra/i2/O1CN01BODuiiAtlTJ0I7tY_!!6000000002216-2-tps-144-112.png',
-  },
-  {
-    id: 'google',
-    label: 'Google',
-    icon: 'https://img.alicdn.com/imgextra/i2/O1CN01mVhmgd1xut8GKuadN_!!6000000006504-2-tps-168-168.png',
   },
 ];
 
@@ -44,6 +49,12 @@ const TERMS = [
 
 type LoginMethod = 'phone' | 'email' | 'wechat';
 
+type ClerkErrorLike = { code?: string; message?: string; longMessage?: string } | null | undefined;
+
+function errorText(error: ClerkErrorLike, fallback: string): string {
+  return error?.longMessage || error?.message || fallback;
+}
+
 export function LoginModal({
   open,
   onClose,
@@ -53,6 +64,9 @@ export function LoginModal({
   onClose: () => void;
   onSignedIn: (name: string, email?: string, methodLabel?: string) => void;
 }) {
+  const { signIn } = useSignIn();
+  const { signUp } = useSignUp();
+
   const [method, setMethod] = useState<LoginMethod>('phone');
   const [slide, setSlide] = useState(0);
   const [phone, setPhone] = useState('');
@@ -61,6 +75,9 @@ export function LoginModal({
   const [agreed, setAgreed] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [codeSent, setCodeSent] = useState(false);
+  const [pendingFlow, setPendingFlow] = useState<'signIn' | 'signUp' | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -85,50 +102,143 @@ export function LoginModal({
 
   useEffect(() => {
     setNotice(null);
+    setCodeSent(false);
+    setPendingFlow(null);
+    setCode('');
   }, [method]);
 
   if (!open) return null;
 
-  const sendCode = () => {
-    if (method === 'phone' && !/^\d{6,11}$/.test(phone.trim())) {
-      setNotice('请输入正确的手机号');
-      return;
-    }
-    if (method === 'email' && !email.trim().includes('@')) {
-      setNotice('请输入正确的邮箱');
-      return;
-    }
-    setNotice(null);
-    setCountdown(60);
-  };
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const requireTerms = () => {
     if (!agreed) {
       setNotice('请先阅读并同意使用条款、隐私政策与用户授权协议');
-      return;
+      return false;
     }
-    if (method === 'wechat') {
-      setNotice('请使用微信扫描二维码登录');
-      return;
-    }
-    if (method === 'phone') {
-      if (!/^\d{6,11}$/.test(phone.trim())) {
-        setNotice('请输入正确的手机号');
-        return;
-      }
-      if (!/^\d{4,6}$/.test(code.trim())) {
-        setNotice('请输入验证码');
-        return;
-      }
-      onSignedIn(`+86 ${phone.trim()}`, undefined, '手机号');
+    return true;
+  };
+
+  const sendCode = async () => {
+    if (method !== 'email') {
+      setNotice('当前 Clerk 实例未开启该登录方式，请使用邮箱登录');
       return;
     }
     if (!email.trim().includes('@')) {
       setNotice('请输入正确的邮箱');
       return;
     }
-    onSignedIn(email.trim().split('@')[0], email.trim(), '邮箱');
+    if (!requireTerms()) return;
+    if (!CLERK_ENABLED || !signIn || !signUp) {
+      setNotice('登录服务正在加载，请稍候再试');
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const attempt = await signIn.create({ identifier: email.trim() });
+      if (attempt.error) {
+        if (attempt.error.code === 'form_identifier_not_found') {
+          const created = await signUp.create({ emailAddress: email.trim() });
+          if (created.error) {
+            setNotice(errorText(created.error, '无法创建账号，请稍后重试'));
+            return;
+          }
+          const sent = await signUp.verifications.sendEmailCode();
+          if (sent.error) {
+            setNotice(errorText(sent.error, '发送验证码失败，请稍后重试'));
+            return;
+          }
+          setPendingFlow('signUp');
+          setCodeSent(true);
+          setCountdown(60);
+          return;
+        }
+        setNotice(errorText(attempt.error, '发送验证码失败，请稍后重试'));
+        return;
+      }
+      const sent = await signIn.emailCode.sendCode();
+      if (sent.error) {
+        setNotice(errorText(sent.error, '发送验证码失败，请稍后重试'));
+        return;
+      }
+      setPendingFlow('signIn');
+      setCodeSent(true);
+      setCountdown(60);
+    } catch (error) {
+      setNotice(errorText(error as ClerkErrorLike, '发送验证码失败，请稍后重试'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (method !== 'email') {
+      setNotice('当前 Clerk 实例未开启该登录方式，请使用邮箱登录');
+      return;
+    }
+    if (!requireTerms()) return;
+    if (!codeSent) {
+      setNotice('请先点击“获取验证码”');
+      return;
+    }
+    if (!/^\d{4,8}$/.test(code.trim())) {
+      setNotice('请输入验证码');
+      return;
+    }
+    if (!signIn || !signUp) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      if (pendingFlow === 'signUp') {
+        const verified = await signUp.verifications.verifyEmailCode({ code: code.trim() });
+        if (verified.error) {
+          setNotice(errorText(verified.error, '验证码校验失败'));
+          return;
+        }
+        const finalized = await signUp.finalize();
+        if (finalized.error) {
+          setNotice(errorText(finalized.error, '登录未完成，请稍后重试'));
+          return;
+        }
+        onSignedIn(email.trim().split('@')[0], email.trim(), '邮箱');
+        return;
+      }
+      const verified = await signIn.emailCode.verifyCode({ code: code.trim() });
+      if (verified.error) {
+        setNotice(errorText(verified.error, '验证码校验失败'));
+        return;
+      }
+      const finalized = await signIn.finalize();
+      if (finalized.error) {
+        setNotice(errorText(finalized.error, '登录未完成，请稍后重试'));
+        return;
+      }
+      onSignedIn(email.trim().split('@')[0], email.trim(), '邮箱');
+    } catch (error) {
+      setNotice(errorText(error as ClerkErrorLike, '验证码校验失败'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startSso = async (provider: (typeof SNS)[number]) => {
+    if (!requireTerms()) return;
+    if (!provider.strategy) {
+      setNotice(`Clerk 实例未配置 ${provider.label} 登录，请使用邮箱或 Google`);
+      return;
+    }
+    if (!signIn) return;
+    const callback = `${window.location.origin}/sso-callback`;
+    try {
+      const result = await signIn.sso({
+        strategy: provider.strategy,
+        redirectUrl: callback,
+        redirectCallbackUrl: callback,
+      });
+      if (result?.error) setNotice(errorText(result.error, '跳转登录失败'));
+    } catch (error) {
+      setNotice(errorText(error as ClerkErrorLike, '跳转登录失败'));
+    }
   };
 
   return (
@@ -231,26 +341,51 @@ export function LoginModal({
                   <button
                     type="button"
                     onClick={sendCode}
-                    disabled={countdown > 0}
+                    disabled={busy}
                     className="px-3.5 text-[13px] text-[#1EAD6F] dark:text-[#34D399] disabled:text-[#9CA3AF] whitespace-nowrap"
                   >
-                    {countdown > 0 ? `${countdown}s 后重新获取` : '获取验证码'}
+                    获取验证码
                   </button>
                 </div>
+                <p className="text-[12px] text-[#9CA3AF]">
+                  当前 Clerk 实例仅开启邮箱验证码与 Google 登录，手机号登录请改用邮箱。
+                </p>
               </>
             )}
 
             {method === 'email' && (
-              <div className="flex items-center h-11 rounded-xl border border-[#E5E7EB] dark:border-[#2F2F36] bg-white dark:bg-[#1B1B21] overflow-hidden">
-                <input
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  type="email"
-                  autoComplete="email"
-                  placeholder="请输入邮箱"
-                  className="flex-1 h-full px-3.5 bg-transparent text-[13.5px] text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
-                />
-              </div>
+              <>
+                <div className="flex items-center h-11 rounded-xl border border-[#E5E7EB] dark:border-[#2F2F36] bg-white dark:bg-[#1B1B21] overflow-hidden">
+                  <input
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    type="email"
+                    autoComplete="email"
+                    placeholder="请输入邮箱"
+                    className="flex-1 h-full px-3.5 bg-transparent text-[13.5px] text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
+                  />
+                </div>
+                {codeSent && (
+                  <div className="flex items-center h-11 rounded-xl border border-[#E5E7EB] dark:border-[#2F2F36] bg-white dark:bg-[#1B1B21] overflow-hidden">
+                    <input
+                      value={code}
+                      onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                      inputMode="numeric"
+                      maxLength={8}
+                      placeholder="输入验证码"
+                      className="flex-1 h-full px-3.5 bg-transparent text-[13.5px] text-[#111827] dark:text-white placeholder:text-[#9CA3AF] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={sendCode}
+                      disabled={countdown > 0 || busy}
+                      className="px-3.5 text-[13px] text-[#1EAD6F] dark:text-[#34D399] disabled:text-[#9CA3AF] whitespace-nowrap"
+                    >
+                      {countdown > 0 ? `${countdown}s 后重新获取` : '重新获取'}
+                    </button>
+                  </div>
+                )}
+              </>
             )}
 
             {method === 'wechat' && (
@@ -258,15 +393,28 @@ export function LoginModal({
                 <div className="mx-auto w-32 h-32 rounded-lg border border-dashed border-[#D4D4D8] dark:border-[#3A3A44] flex items-center justify-center text-[12px] text-[#9CA3AF]">
                   微信扫码登录
                 </div>
+                <p className="mt-3 text-[12px] text-[#9CA3AF]">当前 Clerk 实例未配置微信登录，请使用邮箱或 Google。</p>
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full h-11 rounded-xl bg-[#1EAD6F] hover:bg-[#199A62] text-white text-[14px] font-medium tracking-[0.2em]"
+              disabled={busy}
+              className="w-full h-11 rounded-xl bg-[#1EAD6F] hover:bg-[#199A62] disabled:opacity-60 text-white text-[14px] font-medium tracking-[0.2em]"
             >
-              登录
+              {busy ? '处理中…' : '登录'}
             </button>
+
+            {method === 'email' && !codeSent && (
+              <button
+                type="button"
+                onClick={sendCode}
+                disabled={busy}
+                className="w-full h-10 rounded-xl border border-[#E5E7EB] dark:border-[#2F2F36] text-[13px] text-[#27272A] dark:text-[#D4D4D8] hover:border-[#1EAD6F]/60"
+              >
+                获取邮箱验证码
+              </button>
+            )}
           </form>
 
           <div className="mt-5 flex items-center gap-3">
@@ -281,13 +429,7 @@ export function LoginModal({
                 key={item.id}
                 type="button"
                 aria-label={item.label}
-                onClick={() => {
-                  if (!agreed) {
-                    setNotice('请先阅读并同意使用条款、隐私政策与用户授权协议');
-                    return;
-                  }
-                  onSignedIn(item.label, undefined, item.label);
-                }}
+                onClick={() => startSso(item)}
                 className="w-11 h-11 rounded-full border border-[#E5E7EB] dark:border-[#2F2F36] flex items-center justify-center hover:border-[#1EAD6F]/60"
               >
                 <img src={item.icon} alt={item.label} className="w-6 h-6 object-contain" />
@@ -321,11 +463,13 @@ export function LoginModal({
           </label>
 
           {notice && (
-            <p className="mt-3 text-[12.5px] text-[#DC2626] dark:text-[#FCA5A5]">{notice}</p>
+            <p className="mt-3 text-[12.5px] text-[#DC2626] dark:text-[#FCA5A5]" data-testid="login-notice">
+              {notice}
+            </p>
           )}
 
           <div className="mt-8 pt-5 border-t border-[#EEEEEE] dark:border-[#2A2A31] text-center text-[12px] text-[#9CA3AF]">
-            与Alibaba.com 合作
+            与Alibaba.com 合作 · 登录服务由 Clerk 提供
           </div>
         </div>
       </div>

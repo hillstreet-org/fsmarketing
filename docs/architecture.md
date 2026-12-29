@@ -16,7 +16,8 @@ GitBook / Notion-ready technical reference modeled after [`morluto/rea`](https:/
 - `src/components/DesignView.tsx` — Design Expert creative brief, storyboard & multilingual UGC script generator
 - `src/components/MessagesView.tsx` — Unified inbox across agent threads and group rooms
 - `src/components/AgentHubView.tsx` — Agent Hub mirror of `https://agenthub.accio-ai.com` (full 790-capability catalogue: 319 agents + 471 skills with client-side search, kind tabs, domain filters and paging; topic taxonomy, Agent-vs-Skill guide, install steps; install/login link out to the live hub). Data: `src/data/agentHub.ts` (metadata + totals) and `src/data/agentHubCards.ts` (card rows, lazy chunk), assets: `public/agenthub/`
-- `src/components/SignedOutLanding.tsx` + `src/components/LoginModal.tsx` — pre-login `/work/app` landing (greeting, assistant card, composer, 28 category chips, sourcing starter prompts) and the captured login dialog (banner carousel, phone/email/WeChat tabs, SSO icons, terms links); shown while `fsmarketing-signed-in` is unset, signing in reveals the workspace
+- `src/landing/LandingPage.tsx` + `landing.html` — public marketing page for the apex `fsmarketing.pro` (hero, Agent Hub stats, capability cards, workflow, subdomain map); `fsmarketing-api` serves it as `site/landing.html` on the apex host and 302s workspace paths to `app.fsmarketing.pro`
+- `src/components/SignedOutLanding.tsx` + `src/components/LoginModal.tsx` + `src/components/SSOCallback.tsx` — pre-login workspace landing, the captured login dialog backed by Clerk (`@clerk/react` v6: email code sign-in/sign-up, Google SSO redirect, `/sso-callback` handshake), and the Clerk-backed sign-out; `src/lib/clerkConfig.ts` holds the publishable key
 
 ## Server API (`server.ts`)
 
