@@ -6,8 +6,8 @@ Complete end-to-end AI business workspace built from the full [Accio Work](https
 
 | Platform / Domain | Target | Config File |
 | --- | --- | --- |
-| Website / Root | `https://fsmarketing.pro/` | `wrangler.worker.toml` → redirects to `app.fsmarketing.pro` |
-| Web App (Cloudflare Pages) | `https://app.fsmarketing.pro/` (`fsmarketing-app`) | `wrangler.toml` |
+| Website / Root | `https://fsmarketing.pro/` | `wrangler.worker.toml` (`cloudflare-worker.js` gateway → 302 to `app.fsmarketing.pro`) + `wrangler.jsonc` (`worker.js` origin proxy for all 12 custom domains) |
+| Web App (Cloudflare Pages) | `https://app.fsmarketing.pro/` (`fsmarketing-app`) | `.github/workflows/deploy.yml` (`wrangler pages deploy dist --project-name=fsmarketing-app`) |
 | REST API (v1, no `/api` prefix) | `https://api.fsmarketing.pro/v1/` (`/health`, `/ready`, `/version`, `/docs`, `/openapi.json`) | `cloudflare-worker.js` + `server.ts` |
 | MCP Streamable HTTP | `https://mcp.fsmarketing.pro/mcp` | `cloudflare-worker.js` + `server.ts` (`GET/POST/DELETE /mcp`) |
 | Webhook Gateway | `https://hooks.fsmarketing.pro/v1/inbound/{provider}` & `/v1/outbound` | `cloudflare-worker.js` + `server.ts` |
