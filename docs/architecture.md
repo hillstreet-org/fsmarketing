@@ -40,7 +40,8 @@ GitBook / Notion-ready technical reference modeled after [`morluto/rea`](https:/
 5. **MCP (`https://mcp.fsmarketing.pro/mcp`)** — zone route `mcp.fsmarketing.pro/*` → `fsmarketing-mcp-gateway` (Clerk JWT) → `fsmarketing-mcp`.
 6. **Webhooks (`https://hooks.fsmarketing.pro`)** — `fsmarketing-hooks` verifies signatures, enforces replay window + KV idempotency, archives to R2 `fsmarketing-media`.
 7. **Docs / Status** — `fsmarketing-docs` renders the live OpenAPI document; `fsmarketing-status` probes all six services (public fetch, with service bindings for hooks and docs).
-8. **Removed** — Railway (`admin.`, `portal.` records), the Cloud Run origin proxy, the `fsmarketing-gateway` legacy gateway, and the duplicate `mcp.*` path routes + `mcp` custom domain on `fsmarketing-api`.
+8. **Admin / Auth / OAuth / CDN** — one edge worker `fsmarketing-web` (zone routes for `admin.`, `auth.`, `oauth.`, `cdn.` plus the `www` redirect): admin console at `/`, Clerk sign-in redirect at `auth.`, OAuth discovery + authorize redirect at `oauth.`, and public media delivery from R2 `fsmarketing-media` (`media/` and `public/` prefixes only; webhook archives stay private).
+9. **Removed** — Railway (`admin.`, `portal.` records), the Cloud Run origin proxy, the `fsmarketing-gateway` legacy gateway, and the duplicate `mcp.*` path routes + `mcp` custom domain on `fsmarketing-api`.
 
 ## Notes & Boundaries
 

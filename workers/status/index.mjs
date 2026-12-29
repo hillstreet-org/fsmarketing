@@ -23,7 +23,11 @@ const SERVICES = [
   { id: "api", name: "REST API (api.fsmarketing.pro)", url: "https://api.fsmarketing.pro/ready", expect: "json" },
   { id: "mcp", name: "MCP (mcp.fsmarketing.pro)", url: "https://mcp.fsmarketing.pro/ready", expect: "json", binding: "MCP" },
   { id: "hooks", name: "Webhooks (hooks.fsmarketing.pro)", url: "https://hooks.fsmarketing.pro/ready", expect: "json", binding: "HOOKS" },
-  { id: "docs", name: "Docs (docs.fsmarketing.pro)", url: "https://docs.fsmarketing.pro/health", expect: "json", binding: "DOCS" }
+  { id: "docs", name: "Docs (docs.fsmarketing.pro)", url: "https://docs.fsmarketing.pro/health", expect: "json", binding: "DOCS" },
+  { id: "admin", name: "Admin (admin.fsmarketing.pro)", url: "https://admin.fsmarketing.pro/health", expect: "json", binding: "WEB" },
+  { id: "auth", name: "Auth (auth.fsmarketing.pro)", url: "https://auth.fsmarketing.pro/health", expect: "json", binding: "WEB" },
+  { id: "oauth", name: "OAuth (oauth.fsmarketing.pro)", url: "https://oauth.fsmarketing.pro/health", expect: "json", binding: "WEB" },
+  { id: "cdn", name: "CDN (cdn.fsmarketing.pro)", url: "https://cdn.fsmarketing.pro/health", expect: "json", binding: "WEB" }
 ];
 
 async function probe(service, env) {

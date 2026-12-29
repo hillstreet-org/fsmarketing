@@ -14,6 +14,10 @@ Complete end-to-end AI business workspace built from the full [Accio Work](https
 | Webhook Gateway | `https://hooks.fsmarketing.pro/v1/inbound/{provider}` & `/v1/outbound` | `wrangler.hooks.jsonc` → `fsmarketing-hooks` (KV idempotency + R2 archive) |
 | Docs | `https://docs.fsmarketing.pro/` | `wrangler.docs.jsonc` → `fsmarketing-docs` |
 | Status | `https://status.fsmarketing.pro/` (`/api/status`) | `wrangler.status.jsonc` → `fsmarketing-status` (service bindings to hooks + docs) |
+| Admin | `https://admin.fsmarketing.pro/` | `fsmarketing-web` (role `admin`) — operations console linking every standard endpoint |
+| Auth | `https://auth.fsmarketing.pro/` | `fsmarketing-web` (role `auth`) — 302 to Clerk hosted `accounts.fsmarketing.pro/sign-in` |
+| OAuth | `https://oauth.fsmarketing.pro/` | `fsmarketing-web` (role `oauth`) — `/.well-known/oauth-authorization-server` + `/authorize` → Clerk |
+| CDN | `https://cdn.fsmarketing.pro/` | `fsmarketing-web` (role `cdn`) — R2 `fsmarketing-media`, only `media/` and `public/` keys |
 | GitHub Repository | [`hillstreet-org/fsmarketing`](https://github.com/hillstreet-org/fsmarketing) | `.github/workflows/deploy.yml` (`verify` → `dockerhub` → `cloudflare-edge`) |
 | Docker Hub Image | `hillstreet-org/fsmarketing:latest` | `Dockerfile` |
 | Google Cloud Run | not used for serving — Railway and the legacy Cloud Run origin proxy were removed | `server.ts` is retained as the local/Node runtime reference |

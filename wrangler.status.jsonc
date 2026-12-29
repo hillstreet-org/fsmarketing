@@ -20,6 +20,7 @@
   "services": [
     { "binding": "HOOKS", "service": "fsmarketing-hooks" },
     { "binding": "DOCS", "service": "fsmarketing-docs" },
-    { "binding": "MCP", "service": "fsmarketing-mcp-gateway" }
+    { "binding": "MCP", "service": "fsmarketing-mcp-gateway" },
+    { "binding": "WEB", "service": "fsmarketing-web" }
   ]
 }
