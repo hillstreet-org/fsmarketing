@@ -59,6 +59,11 @@ function mergeWorkspaceState(parsed: Partial<WorkspaceState>): WorkspaceState {
   const existingSkills = Array.isArray(parsed.skills) ? parsed.skills : [];
   const existingSkillIds = new Set(existingSkills.map((s) => s.id));
   const missingSkills = INITIAL_WORKSPACE_STATE.skills.filter((s) => !existingSkillIds.has(s.id));
+  const savedSkillEnabled = new Map(existingSkills.map((s) => [s.id, s.enabled]));
+  const reconciledSkills = INITIAL_WORKSPACE_STATE.skills.map((s) => {
+    const saved = savedSkillEnabled.get(s.id);
+    return saved === undefined ? s : { ...s, enabled: saved };
+  });
 
   const existingPlugins = Array.isArray(parsed.plugins) ? parsed.plugins : [];
   const existingPluginIds = new Set(existingPlugins.map((p) => p.id));
@@ -74,7 +79,7 @@ function mergeWorkspaceState(parsed: Partial<WorkspaceState>): WorkspaceState {
     ...INITIAL_WORKSPACE_STATE,
     ...parsed,
     model: normalizeModel(parsed.model),
-    skills: [...existingSkills, ...missingSkills],
+    skills: reconciledSkills,
     plugins: [...existingPlugins, ...missingPlugins],
     pinnedMoreItems,
     profile: {

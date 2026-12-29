@@ -62,8 +62,9 @@ export interface SkillItem {
   id: string;
   name: string;
   description: string;
-  category: 'Sourcing' | 'Research & Selection' | 'Creative & Content' | 'Engineering & Ops';
+  category: string;
   enabled: boolean;
+  updateAvailable?: boolean;
 }
 
 export interface ConnectorItem {

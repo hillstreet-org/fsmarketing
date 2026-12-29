@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  BarChart3,
+  Bot,
   Check,
   ChevronDown,
+  FolderOpen,
+  LineChart,
+  MoreHorizontal,
+  Palette,
+  Ship,
+  ShoppingBag,
+  Workflow,
+  Zap,
   ExternalLink,
   FileText,
   Filter,
@@ -69,6 +79,8 @@ export function PluginsHub({
   }>({ loading: false, items: [], total: 0, connected: {}, error: '' });
   const [composioLimit, setComposioLimit] = useState(48);
   const [connectingSlug, setConnectingSlug] = useState<string | null>(null);
+  const [skillSelectMode, setSkillSelectMode] = useState(false);
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState('All');
   const [connectorCat, setConnectorCat] = useState<'All' | ConnectorItem['category']>('All');
@@ -231,12 +243,46 @@ export function PluginsHub({
     );
   });
 
-  const skillCategories: SkillItem['category'][] = [
-    'Sourcing',
-    'Research & Selection',
-    'Creative & Content',
-    'Engineering & Ops',
-  ];
+  const SKILL_CATEGORY_ICON: Record<string, typeof FileText> = {
+    Sourcing: ShoppingBag,
+    'Research & Selection': LineChart,
+    'Product Design': Palette,
+    'Documents & Files': FolderOpen,
+    'Content & CRM': FileText,
+    'SEO & Ads': Zap,
+    'Analytics & Finance': BarChart3,
+    'Shipping & Tariff': Ship,
+    'Agent Tools': Bot,
+    Workflows: Workflow,
+    Other: MoreHorizontal,
+  };
+
+  const skillGroups = (() => {
+    const map = new Map<string, SkillItem[]>();
+    for (const s of skills) {
+      if (!search.trim()) {
+        // keep all
+      } else {
+        const q = search.toLowerCase();
+        const hit =
+          s.name.toLowerCase().includes(q) ||
+          s.description.toLowerCase().includes(q) ||
+          s.category.toLowerCase().includes(q);
+        if (!hit) continue;
+      }
+      const list = map.get(s.category) || [];
+      list.push(s);
+      map.set(s.category, list);
+    }
+    const order = Object.keys(SKILL_CATEGORY_ICON);
+    return Array.from(map.entries())
+      .sort((a, b) => {
+        const ai = order.indexOf(a[0]);
+        const bi = order.indexOf(b[0]);
+        return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+      })
+      .map(([category, items]) => ({ category, items }));
+  })();
 
   const filteredConnectors = connectors.filter((c) => {
     if (connectorCat !== 'All' && c.category !== connectorCat) return false;
@@ -419,7 +465,7 @@ export function PluginsHub({
               pluginGroups.map((group) => (
                 <div key={group.category} className="space-y-3">
                   <h2 className="text-[15px] font-semibold text-white">{group.category}</h2>
-                  <div className="grid grid-cols-1 md:grid-cols-2 min-[1180px]:grid-cols-3 gap-3">
+                  <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))' }}>
                     {group.items.map((plugin) => (
                       <div
                         key={plugin.id}
@@ -473,105 +519,213 @@ export function PluginsHub({
 
         {/* ======================== SKILLS TAB ======================== */}
         {subTab === 'skills' && (
-          <div className="space-y-6">
-            <div className="rounded-xl bg-[#141418] border border-[#25252C] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[12.5px]">
-              <span className="text-[#B4B4BE]">
-                Type <code className="font-mono text-[#34D399] bg-[#172821] px-1.5 py-0.5 rounded">/</code> in any task composer to invoke a skill on the spot. Keep only role-relevant skills enabled to avoid clutter.
-              </span>
-              <a
-                href="https://www.accio.com/work/doc?slug=help-skills"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#60A5FA] hover:underline inline-flex items-center gap-1 shrink-0"
-              >
-                <span>Skills Guide</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-
-            <div className="flex items-center justify-between text-[13px] text-[#8E8E98]">
-              <span className="inline-flex items-center gap-2">
-                <Filter className="w-3.5 h-3.5" />
-                <span>
-                  {skills.filter((s) => s.enabled).length} of {skills.length} skills active in composer
-                </span>
-              </span>
-              <SlidersHorizontal className="w-4 h-4 text-[#71717A]" />
-            </div>
-
-            {skillCategories.map((cat) => {
-              const items = filteredSkills.filter((s) => s.category === cat);
-              if (items.length === 0) return null;
-              return (
-                <section key={cat} className="space-y-3">
-                  <div className="flex items-center gap-2.5">
-                    <h2 className="text-[15px] font-semibold text-white">{cat}</h2>
-                    <span className="text-[12px] text-[#8E8E98] tabular-nums">
-                      {items.length}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {skillSelectMode ? (
+                  <>
+                    <span className="text-[12.5px] text-[#8E8E98]">
+                      Selected ({selectedSkills.length})
                     </span>
-                  </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSkills(filteredSkills.map((sk) => sk.id))}
+                      className="text-[12.5px] text-[#D4D4D8] hover:text-white"
+                    >
+                      Select All
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        filteredSkills.forEach((sk) => {
+                          if (selectedSkills.includes(sk.id) && sk.enabled) onToggleSkill(sk.id);
+                        });
+                      }}
+                      className="h-8 px-4 rounded-full bg-[#26262B] text-[12.5px] text-[#E4E4E7] hover:bg-[#303038]"
+                    >
+                      Batch Disable
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSkills([]);
+                        setSkillSelectMode(false);
+                      }}
+                      className="h-8 px-4 rounded-full bg-[#7F1D1D] text-[12.5px] text-[#FECACA] hover:bg-[#991B1B]"
+                    >
+                      Uninstall Selected
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedSkills([]);
+                        setSkillSelectMode(false);
+                      }}
+                      className="text-[12.5px] text-[#D4D4D8] hover:text-white"
+                    >
+                      Done
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder="Search skills"
+                        className="w-[220px] h-9 pl-9 pr-3 rounded-lg bg-[#161619] border border-[#2B2B31] text-[13px] text-white placeholder:text-[#71717A] focus:outline-none focus:border-[#4B4B55]"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Filter skills"
+                      className="w-8 h-8 rounded-lg flex items-center justify-center text-[#8E8E98] hover:text-white hover:bg-[#1B1B1F]"
+                    >
+                      <SlidersHorizontal className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+              </div>
+              <button
+                type="button"
+                aria-label="Skill options"
+                onClick={() => {
+                  setSkillSelectMode((v) => !v);
+                  setSelectedSkills([]);
+                }}
+                className="w-8 h-8 rounded-lg flex items-center justify-center text-[#8E8E98] hover:text-white hover:bg-[#1B1B1F]"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+            </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {items.map((skill) => (
-                      <div
-                        key={skill.id}
-                        className={`rounded-2xl border p-4 flex items-center justify-between gap-4 transition-colors ${
-                          skill.enabled
-                            ? 'bg-[#151E1A] border-[#254A3A]'
-                            : 'bg-[#151518] border-[#26262C] hover:border-[#393942]'
+            {skillGroups.length === 0 && (
+              <p className="text-[13px] text-[#71717A] py-10 text-center">No skills match your search.</p>
+            )}
+
+            {skillGroups.map((group) => {
+              const Icon = SKILL_CATEGORY_ICON[group.category] || FileText;
+              const allSelected =
+                group.items.length > 0 &&
+                group.items.every((it) => selectedSkills.includes(it.id));
+              return (
+                <div key={group.category} className="space-y-2.5 pt-2">
+                  <div className="flex items-center gap-2.5">
+                    {skillSelectMode && (
+                      <button
+                        type="button"
+                        aria-label={`Select ${group.category}`}
+                        onClick={() => {
+                          setSelectedSkills((prev) => {
+                            const ids = group.items.map((it) => it.id);
+                            if (allSelected) return prev.filter((id) => !ids.includes(id));
+                            return Array.from(new Set([...prev, ...ids]));
+                          });
+                        }}
+                        className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                          allSelected
+                            ? 'bg-[#34D399] border-[#34D399]'
+                            : 'border-[#3F3F46] hover:border-[#6B7280]'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-9 h-9 rounded-xl bg-[#202026] border border-[#303038] flex items-center justify-center shrink-0">
+                        {allSelected && <Check className="w-3 h-3 text-[#0E0E0F]" />}
+                      </button>
+                    )}
+                    <Icon className="w-3.5 h-3.5 text-[#8E8E98]" />
+                    <h2 className="text-[13.5px] font-semibold text-white">{group.category}</h2>
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-md bg-[#22222A] text-[11px] text-[#A1A1AA] flex items-center justify-center">
+                      {group.items.length}
+                    </span>
+                    {skillSelectMode && (
+                      <span className="ml-auto text-[#52525B] text-[14px] leading-none">⋮</span>
+                    )}
+                  </div>
+
+                  <div className="grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
+                    {group.items.map((skill) => {
+                      const checked = selectedSkills.includes(skill.id);
+                      return (
+                        <div
+                          key={skill.id}
+                          className="rounded-xl bg-[#17171A] border border-[#232329] hover:border-[#34343C] px-3.5 py-3 flex items-center gap-3 transition-colors"
+                        >
+                          {skillSelectMode && (
+                            <button
+                              type="button"
+                              aria-label={`Select ${skill.name}`}
+                              onClick={() =>
+                                setSelectedSkills((prev) =>
+                                  prev.includes(skill.id)
+                                    ? prev.filter((id) => id !== skill.id)
+                                    : [...prev, skill.id]
+                                )
+                              }
+                              className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                checked
+                                  ? 'bg-[#34D399] border-[#34D399]'
+                                  : 'border-[#3F3F46] hover:border-[#6B7280]'
+                              }`}
+                            >
+                              {checked && <Check className="w-3 h-3 text-[#0E0E0F]" />}
+                            </button>
+                          )}
+                          <div className="w-8 h-8 rounded-lg bg-[#22222A] flex items-center justify-center shrink-0">
                             <FileText className="w-4 h-4 text-[#A1A1AA]" />
                           </div>
-                          <div className="min-w-0">
-                            <h3 className="text-[13.5px] font-semibold text-white truncate">
-                              {skill.name}
-                            </h3>
-                            <p className="text-[12px] text-[#9CA3AF] truncate mt-0.5">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <h3 className="text-[13px] font-semibold text-white truncate">
+                                {skill.name}
+                              </h3>
+                              {skill.updateAvailable && (
+                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#26262C] text-[#A1A1AA] shrink-0">
+                                  Update available
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11.5px] text-[#8E8E98] truncate">
                               {skill.description}
                             </p>
                           </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {onDeleteSkill && skill.id.startsWith('sk-local-') && (
+                          {skill.updateAvailable && (
                             <button
                               type="button"
-                              onClick={() => onDeleteSkill(skill.id)}
-                              className="w-8 h-8 rounded-full hover:bg-[#2A1C1C] text-[#71717A] hover:text-[#F87171] flex items-center justify-center transition-colors"
-                              aria-label={`Uninstall ${skill.name}`}
-                              title="Uninstall local skill"
+                              className="text-[11.5px] text-[#60A5FA] hover:text-[#93C5FD] shrink-0"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              Update
                             </button>
                           )}
                           <button
                             type="button"
                             onClick={() => onToggleSkill(skill.id)}
-                            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                              skill.enabled
-                                ? 'bg-[#00A66C] text-white'
-                                : 'hover:bg-[#24242A] text-[#A1A1AA] hover:text-white'
+                            aria-label={`Toggle ${skill.name}`}
+                            className={`w-9 h-5 rounded-full p-0.5 transition-colors shrink-0 ${
+                              skill.enabled ? 'bg-[#10B981]' : 'bg-[#34343B]'
                             }`}
-                            aria-label={skill.enabled ? `Disable ${skill.name}` : `Enable ${skill.name}`}
                           >
-                            {skill.enabled ? (
-                              <Check className="w-4 h-4" />
-                            ) : (
-                              <Plus className="w-4 h-4" />
-                            )}
+                            <span
+                              className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+                                skill.enabled ? 'translate-x-4' : 'translate-x-0'
+                              }`}
+                            />
                           </button>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
-                </section>
+                </div>
               );
             })}
+
+            <p className="pt-6 pb-2 text-center text-[11.5px] text-[#52525B]">
+              If any Skill infringes upon your intellectual property or other legitimate rights, please
+              report to us at: feedback@accio.com
+            </p>
           </div>
         )}
+
 
         {/* ======================== CONNECTORS TAB ======================== */}
         {subTab === 'connectors' && (
@@ -595,7 +749,7 @@ export function PluginsHub({
 
               {composio.items.length > 0 && (
                 <>
-                  <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 min-[1180px]:grid-cols-3 gap-2.5">
+                  <div className="mt-4 grid gap-2.5" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
                     {composio.items
                       .filter((t) => {
                         if (!search.trim()) return true;
