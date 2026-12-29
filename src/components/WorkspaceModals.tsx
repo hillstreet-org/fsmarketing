@@ -27,23 +27,113 @@ export function CreateGroupModal({
   onClose: () => void;
   onCreate: (name: string, description: string, agentIds: string[]) => void;
 }) {
+  const [step, setStep] = useState<'template' | 'form'>('template');
   const [name, setName] = useState('');
-  const [desc, setDesc] = useState('');
-  const [selected, setSelected] = useState<string[]>(['sourcing-expert', 'ugc-creator']);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    if (open) {
+      setStep('template');
+      setName('');
+      setSelected([]);
+      setQuery('');
+    }
+  }, [open]);
 
   if (!open) return null;
 
-  const toggle = (id: string) => {
-    setSelected((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-    );
+  const templates: { title: string; desc: string; pick: number }[] = [
+    { title: 'Custom group chat', desc: 'Start a blank group and invite the agents you need.', pick: 0 },
+    { title: 'Alibaba.com Business Operations', desc: 'Explore business opportunities, analyze store performance, and improve product promotion and strategy.', pick: 3 },
+    { title: 'Product Sourcing and Listing', desc: 'Get end-to-end product sourcing, supplier selection, and listing optimization support.', pick: 3 },
+    { title: '1688 Store Operations', desc: 'Analyze store performance, improve product listings, and handle buyer inquiries and after-sales follow-ups.', pick: 3 },
+    { title: 'Lead Qualification and Customer Development', desc: 'Identify and qualify high-intent buyers, design outreach plans, and develop customer relationships.', pick: 3 },
+    { title: 'Shopify Store Operations', desc: 'From setting up your store to optimizing marketing, this group helps you manage your store end to end.', pick: 3 },
+    { title: 'Inquiry Replies and Follow-up', desc: 'Identify buyer needs, draft product and pricing replies, and manage inquiry follow-up.', pick: 3 },
+    { title: 'Amazon Product Analysis', desc: 'Analyze competitors, demand trends, and listing performance to optimize your Amazon business.', pick: 3 },
+    { title: 'B2B Export Website Design and Optimization', desc: 'Plan and optimize your B2B export website for better presentation and inquiry conversion.', pick: 3 },
+    { title: 'Alibaba.com Ad Performance and Optimization', desc: 'Analyze ad performance, diagnose underperforming campaigns, and improve ROI.', pick: 3 },
+  ];
+
+  const startTemplate = (t: { title: string; pick: number }) => {
+    setName(t.title === 'Custom group chat' ? '' : t.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40));
+    setSelected(t.pick > 0 ? agents.slice(0, t.pick).map((a) => a.id) : []);
+    setStep('form');
   };
+
+  const toggle = (id: string) => {
+    setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : prev.length >= 10 ? prev : [...prev, id]));
+  };
+
+  const filtered = agents.filter((a) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return a.name.toLowerCase().includes(q) || (a.category || '').toLowerCase().includes(q);
+  });
+
+  if (step === 'template') {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+        <div className="w-full max-w-[760px] max-h-[86vh] overflow-y-auto rounded-2xl bg-[#18181B] border border-[#2E2E35] p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-[17px] font-semibold text-white">Select a group template</h2>
+              <p className="mt-1 text-[12.5px] text-[#8E8E98]">
+                Before the task, please select your agent group. We have also prepared some group templates for you.
+              </p>
+            </div>
+            <button type="button" onClick={onClose} className="text-[#71717A] hover:text-white">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {templates.map((t) => (
+              <div
+                key={t.title}
+                className="rounded-2xl border border-[#2A2A31] bg-[#141417] p-4 flex flex-col gap-2"
+              >
+                <div className="flex items-center gap-1.5">
+                  {t.pick > 0 ? (
+                    agents.slice(0, 3).map((a) => <AgentAvatar key={a.id} agent={a} size="sm" />)
+                  ) : (
+                    <span className="w-7 h-7 rounded-full border border-dashed border-[#3F3F46] flex items-center justify-center text-[#8E8E98]">+</span>
+                  )}
+                </div>
+                <h3 className="text-[13px] font-semibold text-white leading-snug">{t.title}</h3>
+                <p className="text-[11.5px] text-[#8E8E98] leading-relaxed flex-1">{t.desc}</p>
+                <button
+                  type="button"
+                  onClick={() => startTemplate(t)}
+                  className="mt-1 h-8 rounded-full bg-[#123024] hover:bg-[#174034] text-[#34D399] text-[12px] font-medium"
+                >
+                  Start group task
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-      <div className="w-full max-w-[480px] rounded-2xl bg-[#18181B] border border-[#2E2E35] p-6 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-[17px] font-semibold text-white">Create multi-agent group</h2>
+      <div className="w-full max-w-[720px] rounded-2xl bg-[#18181B] border border-[#2E2E35]">
+        <div className="flex items-start justify-between gap-4 px-6 pt-5">
+          <div>
+            <button
+              type="button"
+              onClick={() => setStep('template')}
+              className="text-[12px] text-[#8E8E98] hover:text-white"
+            >
+              ← Back
+            </button>
+            <h2 className="mt-2 text-[17px] font-semibold text-white">Create group</h2>
+            <p className="mt-1 text-[12.5px] text-[#8E8E98]">
+              Set a group name and add at least one agent. After creation, use @ to talk to any member directly.
+            </p>
+          </div>
           <button type="button" onClick={onClose} className="text-[#71717A] hover:text-white">
             <X className="w-5 h-5" />
           </button>
@@ -53,74 +143,107 @@ export function CreateGroupModal({
           onSubmit={(e) => {
             e.preventDefault();
             if (!name.trim() || selected.length === 0) return;
-            onCreate(name.trim(), desc.trim(), selected);
-            setName('');
-            setDesc('');
+            onCreate(name.trim(), '', selected);
             onClose();
           }}
-          className="space-y-4"
         >
-          <input
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g., Q1 TikTok Launch Pod"
-            className="w-full h-10 px-3 rounded-xl bg-[#111113] border border-[#2D2D34] text-[13.5px] text-white focus:outline-none focus:border-[#00A66C]"
-          />
-          <input
-            value={desc}
-            onChange={(e) => setDesc(e.target.value)}
-            placeholder="Group goal (optional)"
-            className="w-full h-10 px-3 rounded-xl bg-[#111113] border border-[#2D2D34] text-[13.5px] text-white focus:outline-none focus:border-[#00A66C]"
-          />
-
-          <div className="space-y-2">
-            <span className="text-[12px] font-medium text-[#A1A1AA]">
-              Select specialists ({selected.length})
-            </span>
-            <div className="max-h-[220px] overflow-y-auto space-y-1.5 pr-1">
-              {agents.map((a) => {
-                const isOn = selected.includes(a.id);
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => toggle(a.id)}
-                    className={`w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl border transition-colors text-left ${
-                      isOn
-                        ? 'bg-[#15241E] border-[#255540]'
-                        : 'bg-[#121215] border-[#26262C] hover:border-[#393942]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3 px-6">
+            <div className="rounded-xl border border-[#2A2A31] bg-[#141417] p-3">
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search"
+                className="w-full h-9 px-3 rounded-lg bg-[#1D1D21] border border-[#2D2D34] text-[12.5px] text-white placeholder:text-[#71717A] focus:outline-none"
+              />
+              <p className="mt-3 text-[10.5px] tracking-[0.12em] text-[#71717A]">
+                ALL AGENTS ({agents.length})
+              </p>
+              <div className="mt-2 max-h-[260px] overflow-y-auto space-y-1 pr-1">
+                {filtered.map((a) => {
+                  const isOn = selected.includes(a.id);
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => toggle(a.id)}
+                      className={`w-full flex items-center gap-2.5 px-2 py-2 rounded-lg text-left transition-colors ${
+                        isOn ? 'bg-[#1B2A22]' : 'hover:bg-[#1D1D21]'
+                      }`}
+                    >
                       <AgentAvatar agent={a} size="sm" />
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-medium text-white truncate">{a.name}</p>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12.5px] font-medium text-white truncate">{a.name}</p>
                         <p className="text-[11px] text-[#8E8E98] truncate">{a.category}</p>
                       </div>
-                    </div>
-                    {isOn && <Check className="w-4 h-4 text-[#34D399] shrink-0" />}
-                  </button>
-                );
-              })}
+                      <span
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                          isOn ? 'bg-[#00A66C] border-[#00A66C]' : 'border-[#3F3F46]'
+                        }`}
+                      >
+                        {isOn && <Check className="w-3 h-3 text-white" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#2A2A31] bg-[#141417] p-3">
+              <p className="text-[10.5px] tracking-[0.12em] text-[#71717A]">
+                SELECTED MEMBERS ({selected.length}/10)
+              </p>
+              {selected.length === 0 ? (
+                <p className="mt-4 text-[12.5px] text-[#8E8E98]">Add at least one agent above.</p>
+              ) : (
+                <div className="mt-2 max-h-[260px] overflow-y-auto space-y-1 pr-1">
+                  {agents
+                    .filter((a) => selected.includes(a.id))
+                    .map((a) => (
+                      <div key={a.id} className="flex items-center gap-2.5 px-2 py-2 rounded-lg bg-[#1D1D21]">
+                        <AgentAvatar agent={a} size="sm" />
+                        <span className="text-[12.5px] text-white truncate flex-1">{a.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggle(a.id)}
+                          aria-label={`Remove ${a.name}`}
+                          className="text-[#71717A] hover:text-white"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 px-4 rounded-full bg-[#25252B] text-[#E4E4E7] text-[13px]"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!name.trim() || selected.length === 0}
-              className="h-9 px-5 rounded-full bg-[#00A66C] hover:bg-[#059669] disabled:opacity-50 text-white text-[13px] font-semibold"
-            >
-              Create group
-            </button>
+          <div className="px-6 pb-5 pt-4">
+            <label className="block text-[11px] text-[#A1A1AA] mb-1.5">
+              Group name <span className="text-[#F87171]">*</span>
+            </label>
+            <input
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. growth-group"
+              className="w-full h-10 px-3 rounded-xl bg-[#111113] border border-[#2D2D34] text-[13.5px] text-white placeholder:text-[#71717A] focus:outline-none focus:border-[#00A66C]"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="h-9 px-4 rounded-full bg-[#25252B] text-[#E4E4E7] text-[13px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!name.trim() || selected.length === 0}
+                className="h-9 px-5 rounded-full bg-[#00A66C] hover:bg-[#059669] disabled:opacity-50 text-white text-[13px] font-semibold"
+              >
+                Create group
+              </button>
+            </div>
           </div>
         </form>
       </div>
