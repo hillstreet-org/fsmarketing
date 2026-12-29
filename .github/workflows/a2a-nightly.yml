@@ -5,6 +5,15 @@ on:
   schedule:
     - cron: '0 3 * * *'   # 03:00 UTC every day
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: 'Force a failure to verify the alert path'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   a2a-nightly:
@@ -22,3 +31,18 @@ jobs:
         env:
           A2A_TOKEN: ${{ secrets.A2A_TOKEN }}
         run: node scripts/smoke-live.mjs
+      - name: Simulated failure (alert test)
+        if: inputs.simulate_failure == true
+        run: |
+          echo "simulate_failure requested"
+          exit 1
+      - name: Failure alert
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPOSITORY: ${{ github.repository }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          FAILED_JOB: a2a-nightly
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/ci-alert.mjs
