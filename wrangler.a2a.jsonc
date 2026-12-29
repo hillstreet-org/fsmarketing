@@ -1,0 +1,26 @@
+// fsmarketing-a2a — A2A endpoint + autopilot scheduler on mcp.fsmarketing.pro.
+// Routes: /a2a, /a2a/*, /.well-known/agent-card.json
+// Secrets (set once, never committed): A2A_TOKEN, FSM_INTERNAL_TOKEN
+{
+  "name": "fsmarketing-a2a",
+  "main": "workers/a2a/worker.mjs",
+  "compatibility_date": "2026-12-17",
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "mcp.fsmarketing.pro/a2a", "zone_name": "fsmarketing.pro" },
+    { "pattern": "mcp.fsmarketing.pro/a2a/*", "zone_name": "fsmarketing.pro" },
+    { "pattern": "mcp.fsmarketing.pro/.well-known/agent-card.json", "zone_name": "fsmarketing.pro" }
+  ],
+  "kv_namespaces": [{ "binding": "A2A_TASKS", "id": "81ff44e2b02040c489e6eab88b691f4b" }],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "fsmarketing-db", "database_id": "7d4e5e1a-0909-46eb-8423-4f8da9d49341" }
+  ],
+  "services": [{ "binding": "API", "service": "fsmarketing-api", "environment": "production" }],
+  "durable_objects": { "bindings": [{ "name": "AUTOPILOT", "class_name": "AutopilotScheduler" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AutopilotScheduler"] }],
+  "vars": {
+    "A2A_RATE_LIMIT": "120",
+    "ALERT_WEBHOOK_URL": "https://app.fsmarketing.pro/api/alerts/autopilot"
+  }
+}

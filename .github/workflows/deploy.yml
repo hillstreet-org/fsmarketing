@@ -77,3 +77,24 @@ jobs:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy --config wrangler.status.jsonc
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.a2a.jsonc
+
+  # Runs after the Worker deploys: proves the live surface answers correctly
+  # (AgentCard, auth gate, a real SendMessage, scheduler state, MCP tools).
+  post-deploy-smoke:
+    needs: [cloudflare-edge]
+    if: github.event_name == 'push' && vars.DEPLOY_CF_WORKER == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Live smoke checks
+        env:
+          A2A_TOKEN: ${{ secrets.A2A_TOKEN }}
+        run: node scripts/smoke-live.mjs

@@ -1,0 +1,24 @@
+# Nightly run of the A2A suites plus live production checks.
+name: A2A Nightly
+
+on:
+  schedule:
+    - cron: '0 3 * * *'   # 03:00 UTC every day
+  workflow_dispatch:
+
+jobs:
+  a2a-nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: A2A suites (in-process)
+        run: |
+          node workers/a2a/e2e.mjs
+          node workers/a2a/ops.e2e.mjs
+      - name: A2A production checks
+        env:
+          A2A_TOKEN: ${{ secrets.A2A_TOKEN }}
+        run: node scripts/smoke-live.mjs
