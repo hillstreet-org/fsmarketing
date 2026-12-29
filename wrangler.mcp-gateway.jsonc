@@ -1,0 +1,28 @@
+{
+  // fsmarketing-mcp-gateway — OAuth-protected MCP front door for mcp.fsmarketing.pro.
+  // Verifies Clerk access tokens (RS256 against https://clerk.fsmarketing.pro JWKS), answers
+  // /.well-known/oauth-protected-resource/mcp, serves /health /ready /version and proxies /mcp to the
+  // private fsmarketing-mcp service through the MCP_BACKEND service binding.
+  //
+  // Deploy: wrangler deploy -c wrangler.mcp-gateway.jsonc
+  // Secret: wrangler secret put CLERK_SECRET_KEY -c wrangler.mcp-gateway.jsonc
+  "name": "fsmarketing-mcp-gateway",
+  "main": "workers/mcp-gateway/index.mjs",
+  "compatibility_date": "2026-12-01",
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "persist": true, "invocation_logs": true },
+    "traces": { "enabled": false, "persist": true, "head_sampling_rate": 1 }
+  },
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "mcp.fsmarketing.pro/*", "zone_name": "fsmarketing.pro" }
+  ],
+  "services": [
+    { "binding": "MCP_BACKEND", "service": "fsmarketing-mcp" }
+  ],
+  "vars": {
+    "CLERK_ISSUER": "https://clerk.fsmarketing.pro",
+    "MCP_RESOURCE_URL": "https://mcp.fsmarketing.pro/mcp"
+  }
+}

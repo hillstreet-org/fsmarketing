@@ -1,14 +1,14 @@
 {
-  // fsmarketing-web — HillStreet standard edge web worker (canonical redirect for www).
-  // Deploy: wrangler deploy -c wrangler.web.jsonc
-  // Note: www.fsmarketing.pro is attached as a Worker Custom Domain; attach it here after
-  // detaching it from fsmarketing-api so one hostname has exactly one owner.
+  // fsmarketing-web — HillStreet standard edge web worker (canonical hostname redirect).
+  // Live deployment: zone route www.fsmarketing.pro/* -> fsmarketing-web with a proxied AAAA 100:: record
+  // (www.fsmarketing.pro). Cloudflare's custom-domain attach API is not available for this account
+  // (POST /workers/domains -> 405 code 10405), so the worker is mounted with a zone route instead.
   "name": "fsmarketing-web",
   "main": "workers/web/index.mjs",
   "compatibility_date": "2026-12-17",
   "observability": { "enabled": true },
   "workers_dev": false,
   "routes": [
-    { "pattern": "www.fsmarketing.pro", "custom_domain": true }
+    { "pattern": "www.fsmarketing.pro/*", "zone_name": "fsmarketing.pro" }
   ]
 }

@@ -1,0 +1,57 @@
+{
+  // fsmarketing-api — HillStreet standard REST API worker (api.fsmarketing.pro, app.fsmarketing.pro, fsmarketing.pro)
+  // Deployment entry: workers/api/entry.mjs wraps the compiled production bundle (workers/api/index.js) and adds the
+  // standard surface: /ready /version /docs /openapi.json + /v1/* (rewritten to the backend's legacy /api/* prefix).
+  //
+  // Deploy: wrangler deploy -c wrangler.api.jsonc
+  // Secrets (set once, never committed): wrangler secret put CLERK_SECRET_KEY -c wrangler.api.jsonc
+  //                                    wrangler secret put LANGFUSE_SECRET_KEY -c wrangler.api.jsonc
+  // NOTE: the live worker currently stores CLERK_SECRET_KEY and LANGFUSE_SECRET_KEY as plain_text vars
+  // (inventory finding #12). They are intentionally NOT listed in "vars" here so this config never carries
+  // secret values and a config-driven deploy cannot downgrade them.
+  "name": "fsmarketing-api",
+  "main": "workers/api/entry.mjs",
+  "compatibility_date": "2026-12-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "api.fsmarketing.pro", "custom_domain": true },
+    { "pattern": "app.fsmarketing.pro", "custom_domain": true },
+    { "pattern": "fsmarketing.pro", "custom_domain": true }
+  ],
+  "d1_databases": [
+    { "binding": "DB", "database_name": "fsmarketing-db", "database_id": "7d4e5e1a-0909-46eb-8423-4f8da9d49341" }
+  ],
+  "r2_buckets": [
+    { "binding": "ASSETS", "bucket_name": "fsmarketing-os" }
+  ],
+  "kv_namespaces": [
+    { "binding": "fsmarketing_wk", "id": "63f0c009504d4eeeacc7b61205bf1946" }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "JOB_QUEUE", "queue": "fsmarketing-jobs" }
+    ]
+  },
+  "vars": {
+    "APP_ENV": "production",
+    "CLERK_AUTHORIZED_PARTIES": "https://fsmarketing.pro,https://admin.fsmarketing.pro",
+    "CLERK_ISSUER": "https://clerk.fsmarketing.pro",
+    "CLERK_JWKS_URL": "https://clerk.fsmarketing.pro/.well-known/jwks.json",
+    "CLERK_PUBLISHABLE_KEY": "pk_live_Y2xlcmsuZnNtYXJrZXRpbmcucHJvJA",
+    "DEFAULT_ORGANIZATION_ID": "org_3N94GIEUvhii1o54ynqnEm4ldck",
+    "FFMPEG_BIN": "ffmpeg",
+    "GOOGLE_CLOUD_LOCATION": "us-central1",
+    "GOOGLE_CLOUD_PROJECT": "metal-cascade-517904-u7",
+    "GOOGLE_PROJECT_NUMBER": "380011800748",
+    "GOOGLE_VERTEX_AI_REGION": "us-central1",
+    "LANGFUSE_BASE_URL": "https://us.cloud.langfuse.com",
+    "LANGFUSE_PUBLIC_KEY": "cmy172ae70a4fad0jy0vz90u6",
+    "OPEN_CONNECT_BASE_URL": "https://open-connect.site/v1",
+    "R2_STORAGE_ENABLED": "true",
+    "VERTEX_AI_MODEL_VEO2": "veo-2.0-generate-001",
+    "VERTEX_AI_MODEL_VEO3": "veo-3.0-generate-001"
+    // Provider keys (empty in production until set): KLING_API_KEY, LUMA_API_KEY, MINIMAX_API_KEY, PIKA_API_KEY, RUNWAY_API_KEY
+  }
+}

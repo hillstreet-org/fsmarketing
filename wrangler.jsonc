@@ -1,23 +1,17 @@
 {
-  "name": "fsmarketing-web",
+  // fsmarketing-origin-gateway — OPTIONAL origin proxy for the container origin
+  // (https://fsmarketing-380011800748.asia-southeast1.run.app, IAP protected).
+  // It is NOT deployed and owns NO hostnames: every standard hostname is already served by a
+  // dedicated worker (fsmarketing-api -> api/app/apex, fsmarketing-mcp-gateway -> mcp,
+  // fsmarketing-hooks -> hooks, fsmarketing-web -> www, fsmarketing-docs -> docs,
+  // fsmarketing-status -> status). This file used to declare 12 custom domains on this worker,
+  // which conflicted with those live custom domains; that route list was removed.
+  "name": "fsmarketing-origin-gateway",
   "main": "worker.js",
   "compatibility_date": "2026-12-28",
+  "workers_dev": false,
   "observability": { "enabled": true },
   "vars": {
     "ORIGIN_URL": "https://fsmarketing-380011800748.asia-southeast1.run.app"
-  },
-  "routes": [
-    { "pattern": "fsmarketing.pro",        "custom_domain": true },
-    { "pattern": "www.fsmarketing.pro",    "custom_domain": true },
-    { "pattern": "app.fsmarketing.pro",    "custom_domain": true },
-    { "pattern": "admin.fsmarketing.pro",  "custom_domain": true },
-    { "pattern": "api.fsmarketing.pro",    "custom_domain": true },
-    { "pattern": "mcp.fsmarketing.pro",    "custom_domain": true },
-    { "pattern": "hooks.fsmarketing.pro",  "custom_domain": true },
-    { "pattern": "docs.fsmarketing.pro",   "custom_domain": true },
-    { "pattern": "status.fsmarketing.pro", "custom_domain": true },
-    { "pattern": "cdn.fsmarketing.pro",    "custom_domain": true },
-    { "pattern": "auth.fsmarketing.pro",   "custom_domain": true },
-    { "pattern": "oauth.fsmarketing.pro",  "custom_domain": true }
-  ]
+  }
 }
