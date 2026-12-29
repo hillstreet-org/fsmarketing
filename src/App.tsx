@@ -439,7 +439,7 @@ export default function App() {
           const eventType = eventMatch[1].trim();
           const payload = JSON.parse(dataMatch[1]);
 
-          if (eventType === 'reasoning') {
+          if (eventType === 'reasoning' || eventType === 'tool_start') {
             setStreamingReasoning(payload.steps || []);
             setStreamingToolCalls(payload.toolCalls || []);
           } else if (eventType === 'delta') {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, Copy, Terminal } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, Copy, Loader2, Terminal } from 'lucide-react';
 import type { ToolCall } from '../types';
 
 /** Group consecutive/same-name calls so repeated use of one tool stays one card. */
@@ -34,7 +34,8 @@ export function ToolCallCard({ calls }: { calls: ToolCall[] }) {
 
   const first = calls[0];
   const count = calls.length;
-  const allOk = calls.every((call) => call.ok);
+  const pending = calls.some((call) => call.pending);
+  const allOk = !pending && calls.every((call) => call.ok);
   const totalMs = calls.reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0);
   const requestId = calls.find((call) => call.requestId)?.requestId || '';
 
@@ -50,12 +51,20 @@ export function ToolCallCard({ calls }: { calls: ToolCall[] }) {
   return (
     <div
       className={`rounded-lg border ${
-        allOk ? 'border-[#2A2A31] bg-[#101013]' : 'border-[#4B2328] bg-[#1B1214]'
+        pending
+          ? 'border-[#3B3218] bg-[#14110A]'
+          : allOk
+            ? 'border-[#2A2A31] bg-[#101013]'
+            : 'border-[#4B2328] bg-[#1B1214]'
       }`}
     >
       <div className="flex w-full items-center gap-2 px-2.5 py-2">
         <button type="button" onClick={() => setOpen((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          <Terminal className={`w-3.5 h-3.5 flex-none ${allOk ? 'text-[#34D399]' : 'text-[#F87171]'}`} />
+          {pending ? (
+            <Loader2 className="w-3.5 h-3.5 flex-none animate-spin text-[#FBBF24]" />
+          ) : (
+            <Terminal className={`w-3.5 h-3.5 flex-none ${allOk ? 'text-[#34D399]' : 'text-[#F87171]'}`} />
+          )}
           <span className="font-mono text-[12px] text-[#E4E4E7]">{first.name}</span>
           {count > 1 && (
             <span className="flex-none rounded-full bg-[#1F1F25] px-1.5 py-0.5 font-mono text-[10.5px] text-[#A1A1AA]">
@@ -77,15 +86,23 @@ export function ToolCallCard({ calls }: { calls: ToolCall[] }) {
 
         <span
           className={`inline-flex flex-none items-center gap-1 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium ${
-            allOk ? 'bg-[#12281F] text-[#34D399]' : 'bg-[#3A1B1F] text-[#FCA5A5]'
+            pending ? 'bg-[#2C2412] text-[#FBBF24]' : allOk ? 'bg-[#12281F] text-[#34D399]' : 'bg-[#3A1B1F] text-[#FCA5A5]'
           }`}
         >
-          {allOk ? <Check className="w-2.5 h-2.5" /> : <AlertTriangle className="w-2.5 h-2.5" />}
-          {allOk ? 'ok' : 'error'}
+          {pending ? (
+            <Loader2 className="w-2.5 h-2.5 animate-spin" />
+          ) : allOk ? (
+            <Check className="w-2.5 h-2.5" />
+          ) : (
+            <AlertTriangle className="w-2.5 h-2.5" />
+          )}
+          {pending ? 'running' : allOk ? 'ok' : 'error'}
         </span>
-        <span className="flex-none font-mono text-[10.5px] text-[#52525B] tabular-nums" title={`Total tool time ${totalMs} ms`}>
-          {formatLatency(totalMs)}
-        </span>
+        {!pending && (
+          <span className="flex-none font-mono text-[10.5px] text-[#52525B] tabular-nums" title={`Total tool time ${totalMs} ms`}>
+            {formatLatency(totalMs)}
+          </span>
+        )}
         {requestId && (
           <span
             className="hidden flex-none rounded bg-[#15151A] px-1.5 py-0.5 font-mono text-[10px] text-[#52525B] md:inline"
@@ -94,6 +111,7 @@ export function ToolCallCard({ calls }: { calls: ToolCall[] }) {
             {requestId}
           </span>
         )}
+        {!pending && (
         <button
           type="button"
           onClick={copyPayload}
@@ -103,6 +121,7 @@ export function ToolCallCard({ calls }: { calls: ToolCall[] }) {
         >
           {copied ? <Check className="w-3 h-3 text-[#34D399]" /> : <Copy className="w-3 h-3" />}
         </button>
+        )}
         <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Toggle tool result" className="flex-none p-1 text-[#52525B] hover:text-[#D4D4D8]">
           <ChevronDown className={`w-3 h-3 transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
@@ -126,10 +145,16 @@ export function ToolCallCard({ calls }: { calls: ToolCall[] }) {
                   <code className="min-w-0 flex-1 break-all font-mono text-[11px] text-[#A1A1AA]">{JSON.stringify(call.args)}</code>
                 </div>
               )}
-              {summarize(call) && <div className="text-[11.5px] text-[#D4D4D8]">{summarize(call)}</div>}
-              <pre className="max-h-44 overflow-auto rounded-md bg-[#0B0B0D] px-2 py-1.5 font-mono text-[11px] leading-relaxed text-[#A1A1AA] whitespace-pre-wrap break-words">
-                {prettyResult(call.result)}
-              </pre>
+              {call.pending ? (
+                <div className="text-[11.5px] text-[#A1A1AA]">Waiting for the tool to return…</div>
+              ) : (
+                <>
+                  {summarize(call) && <div className="text-[11.5px] text-[#D4D4D8]">{summarize(call)}</div>}
+                  <pre className="max-h-44 overflow-auto rounded-md bg-[#0B0B0D] px-2 py-1.5 font-mono text-[11px] leading-relaxed text-[#A1A1AA] whitespace-pre-wrap break-words">
+                    {prettyResult(call.result)}
+                  </pre>
+                </>
+              )}
             </div>
           ))}
         </div>
