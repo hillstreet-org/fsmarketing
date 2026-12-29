@@ -132,6 +132,21 @@ export default {
 
     // ---- agenthub.fsmarketing.pro ----------------------------------------
     if (host === "agenthub.fsmarketing.pro") {
+      // Registered OAuth redirect URI for the Agent Hub client. Token exchange
+      // and PKCE verification stay at the issuer (/oauth/token); this endpoint
+      // only reports the authorization code and state back to the caller.
+      if (path === "/oauth/callback") {
+        return json({
+          service: SERVICE,
+          client: "fs-marketing-agent-hub",
+          status: "callback_received",
+          code: url.searchParams.get("code"),
+          state: url.searchParams.get("state"),
+          error: url.searchParams.get("error"),
+          error_description: url.searchParams.get("error_description"),
+          next: "POST the code to https://clerk.fsmarketing.pro/oauth/token with the PKCE code_verifier.",
+        });
+      }
       const target = new URL("/?view=agenthub", "https://app.fsmarketing.pro");
       if (url.search) target.search = `${target.search}&${url.search.replace(/^\?/, "")}`;
       return new Response(null, {

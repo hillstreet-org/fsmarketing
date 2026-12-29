@@ -137,7 +137,70 @@ try {
   const tools = payload.result?.tools || [];
   report.mcp_status = rpc.status;
   report.tools = tools.map((tool) => tool.name);
-  report.ok = rpc.status === 200 && tools.length > 0;
+
+  // Refresh-token grant: proves the client secret authenticates the renewal
+  // path and that the rotated refresh token can mint a working access token.
+  let refreshOk = false;
+  if (token.refresh_token) {
+    const refreshResponse = await fetch('https://clerk.fsmarketing.pro/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        refresh_token: token.refresh_token,
+        client_id: clientId,
+        client_secret: clientSecret,
+      }),
+    });
+    const refreshed = await refreshResponse.json();
+    report.refresh_status = refreshResponse.status;
+    report.refresh_rotated = Boolean(refreshed.refresh_token && refreshed.refresh_token !== token.refresh_token);
+    report.refresh_expires_in = refreshed.expires_in ?? null;
+    if (refreshed.access_token) {
+      const after = await fetch(MCP_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: `Bearer ${refreshed.access_token}`,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+      });
+      const afterPayload = await after.json();
+      report.refresh_mcp_status = after.status;
+      report.refresh_tools = (afterPayload.result?.tools || []).length;
+      refreshOk = after.status === 200 && (afterPayload.result?.tools || []).length > 0;
+      if (refreshOk) {
+        token.access_token = refreshed.access_token;
+        token.refresh_token = refreshed.refresh_token || token.refresh_token;
+        token.expires_in = refreshed.expires_in ?? token.expires_in;
+        token.scope = refreshed.scope || token.scope;
+      }
+    }
+  }
+  report.refresh_ok = refreshOk;
+
+  // Optional: hand the token set to the caller (never printed to stdout).
+  if (process.env.MCP_TOKEN_OUT) {
+    const fs = await import('node:fs');
+    fs.writeFileSync(
+      process.env.MCP_TOKEN_OUT,
+      JSON.stringify(
+        {
+          access_token: token.access_token,
+          refresh_token: token.refresh_token,
+          token_type: token.token_type,
+          scope: token.scope,
+          expires_in: token.expires_in,
+          obtained_at: new Date().toISOString(),
+        },
+        null,
+        1,
+      ),
+    );
+  }
+
+  report.ok = rpc.status === 200 && tools.length > 0 && (!token.refresh_token || refreshOk);
 } catch (error) {
   report.error = String(error).slice(0, 300);
 } finally {

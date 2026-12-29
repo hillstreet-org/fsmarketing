@@ -1,0 +1,38 @@
+{
+  "missionId": "fsmarketing-autopilot-a2a",
+  "description": "Autopilot A2A loop for the FS Marketing agent stack. Each step is an A2A task delegated to the agent endpoint; a step passes only when its artifact satisfies the declared expectation.",
+  "steps": [
+    {
+      "id": "S1",
+      "criterion": "C1",
+      "skillId": "health_check",
+      "title": "Verify the FS Marketing gateway is healthy",
+      "input": {},
+      "expect": { "path": "status", "equals": "ok" }
+    },
+    {
+      "id": "S2",
+      "criterion": "C2",
+      "skillId": "list_products",
+      "title": "Read the product catalog through the gateway",
+      "input": { "limit": 5 },
+      "expect": { "path": "products", "type": "array" }
+    },
+    {
+      "id": "S3",
+      "criterion": "C3",
+      "skillId": "list_assets",
+      "title": "Read the asset library through the gateway",
+      "input": {},
+      "expect": { "path": "count", "type": "number" }
+    },
+    {
+      "id": "S4",
+      "criterion": "C4",
+      "skillId": "list_videos",
+      "title": "Read the video library through the gateway",
+      "input": {},
+      "expect": { "path": "videos", "type": "array" }
+    }
+  ]
+}

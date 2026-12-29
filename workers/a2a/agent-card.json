@@ -1,0 +1,198 @@
+{
+  "name": "FS Marketing Agent",
+  "description": "FS Marketing operations agent exposed over the Agent2Agent protocol. Delegates product, job, asset, video, export, and TikTok import work to the FS Marketing MCP gateway and returns structured artifacts.",
+  "version": "1.0.0",
+  "provider": {
+    "organization": "HillStreet",
+    "url": "https://fsmarketing.pro"
+  },
+  "documentationUrl": "https://fsmarketing.pro/docs",
+  "supportedInterfaces": [
+    {
+      "url": "https://mcp.fsmarketing.pro/a2a",
+      "protocolBinding": "JSONRPC",
+      "protocolVersion": "1.0"
+    }
+  ],
+  "capabilities": {
+    "streaming": true,
+    "pushNotifications": true,
+    "extendedAgentCard": false,
+    "stateTransitionHistory": true
+  },
+  "securitySchemes": {
+    "bearerAuth": {
+      "httpAuthSecurityScheme": {
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Clerk-issued OAuth access token minted for audience https://mcp.fsmarketing.pro/mcp"
+      }
+    }
+  },
+  "securityRequirements": [
+    {
+      "schemes": {
+        "bearerAuth": {
+          "list": [
+            "openid",
+            "profile",
+            "email",
+            "offline_access"
+          ]
+        }
+      }
+    }
+  ],
+  "defaultInputModes": [
+    "text/plain",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/plain",
+    "application/json"
+  ],
+  "skills": [
+    {
+      "id": "health_check",
+      "name": "Health Check",
+      "description": "Report gateway health and environment. Use before and after any delegated work to confirm the FS Marketing MCP gateway is reachable.",
+      "tags": [
+        "health",
+        "status",
+        "diagnostics"
+      ],
+      "examples": [
+        "Check FS Marketing gateway health",
+        "{\"skillId\":\"health_check\"}"
+      ],
+      "inputModes": [
+        "text/plain",
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "list_products",
+      "name": "List Products",
+      "description": "List products in the FS Marketing catalog. Optional limit and cursor arguments narrow the result.",
+      "tags": [
+        "products",
+        "catalog",
+        "read"
+      ],
+      "examples": [
+        "List the first 5 products",
+        "{\"skillId\":\"list_products\",\"input\":{\"limit\":5}}"
+      ],
+      "inputModes": [
+        "text/plain",
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "list_jobs",
+      "name": "List Jobs",
+      "description": "List background jobs (renders, exports, imports) and their states.",
+      "tags": [
+        "jobs",
+        "queue",
+        "read"
+      ],
+      "examples": [
+        "List recent jobs"
+      ],
+      "inputModes": [
+        "text/plain",
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "list_assets",
+      "name": "List Assets",
+      "description": "List uploaded assets in the workspace and report the total count.",
+      "tags": [
+        "assets",
+        "media",
+        "read"
+      ],
+      "examples": [
+        "List assets"
+      ],
+      "inputModes": [
+        "text/plain",
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "list_videos",
+      "name": "List Videos",
+      "description": "List produced videos with their metadata.",
+      "tags": [
+        "videos",
+        "media",
+        "read"
+      ],
+      "examples": [
+        "List videos"
+      ],
+      "inputModes": [
+        "text/plain",
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "export_products",
+      "name": "Export Products",
+      "description": "Export the product catalog to a downloadable file and return the export reference.",
+      "tags": [
+        "products",
+        "export",
+        "write"
+      ],
+      "examples": [
+        "Export products to CSV"
+      ],
+      "inputModes": [
+        "text/plain",
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    },
+    {
+      "id": "import_tiktok",
+      "name": "Import TikTok Video",
+      "description": "Import a TikTok video by URL. The backend requires explicit rights confirmation; without it the call returns 422 rights_confirmation_required.",
+      "tags": [
+        "tiktok",
+        "import",
+        "write"
+      ],
+      "examples": [
+        "Import https://www.tiktok.com/@user/video/123"
+      ],
+      "inputModes": [
+        "text/plain",
+        "application/json"
+      ],
+      "outputModes": [
+        "application/json"
+      ]
+    }
+  ]
+}

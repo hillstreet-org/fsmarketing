@@ -38776,6 +38776,16 @@ async function authenticate(request, env) {
     const allowed = (env.CLERK_AUTHORIZED_PARTIES || "").split(",").map((x) => x.trim()).filter(Boolean);
     if (!allowed.length) return null;
     const { payload } = await jwtVerify(token, jwks, { issuer });
+    // Clerk OAuth access tokens minted for the MCP resource are accepted here:
+    // the fsmarketing-mcp Worker forwards the caller's bearer token to these
+    // /api/v1 routes. They carry no azp, so they map to the default org with
+    // the same scopes the bundle's own /mcp handler grants.
+    const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
+    const mcpAudience = String(env.MCP_RESOURCE_URL || "https://mcp.fsmarketing.pro/mcp");
+    if (audiences.includes(mcpAudience) || audiences.includes("https://mcp.fsmarketing.pro/mcp")) {
+      if (typeof payload.sub !== "string" || !payload.sub) return null;
+      return { userId: payload.sub, organizationId: env.DEFAULT_ORGANIZATION_ID, role: "mcp", scopes: ["mcp:read", "jobs:read", "jobs:create"] };
+    }
     if (typeof payload.azp !== "string" || !allowed.includes(payload.azp)) return null;
     if (typeof payload.sub !== "string" || !payload.sub) return null;
     const userResponse = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(payload.sub)}`, {
@@ -39325,6 +39335,13 @@ var index_default = {
         return json2({ error: "queue_unavailable", job_id: jobId, state: "quota_paused" }, 503);
       }
       return json2({ job: { id: jobId, state: "queued" }, idempotent_replay: false }, 202);
+    }
+    if (request.method === "GET" && url2.pathname === "/api/v1/assets") {
+      const limit = Math.min(Math.max(Number(url2.searchParams.get("limit") || 25), 1), 100);
+      const result = await env.DB.prepare(
+        "SELECT id, job_id, media_type, byte_size, sha256, visibility, lifecycle_state, created_at FROM assets WHERE organization_id = ? AND lifecycle_state = 'active' ORDER BY created_at DESC, id DESC LIMIT ?"
+      ).bind(identity.organizationId, limit).all();
+      return json2({ assets: result.results, count: result.results.length });
     }
     const assetUpload = url2.pathname === "/api/v1/assets" && request.method === "POST";
     if (assetUpload) {

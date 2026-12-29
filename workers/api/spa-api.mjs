@@ -15,6 +15,13 @@
 //   POST /api/design/generate   -> creative brief (Gemini)
 //   POST /api/description/generate -> product description (Gemini)
 //   GET  /api/models            -> selectable models + which providers are connected
+//   GET  /api/mcp/status        -> MCP OAuth client state + live tools/list
+//
+// The agent loop's tool catalogue includes the seven tools served by the OAuth
+// protected MCP endpoint (https://mcp.fsmarketing.pro/mcp). They are called
+// through ./mcp-client.mjs, which owns refresh-token renewal and expiry.
+
+import { callMcpTool, expireCachedMcpToken, getMcpAccessToken, isMcpOAuthConfigured, listMcpTools, mcpOAuthStatus } from "./mcp-client.mjs";
 
 const WORKSPACE_KEY = "spa:workspace:v1";
 const NO_KEY_MESSAGE =
@@ -357,11 +364,99 @@ const AGENT_TOOLS = [
         required: ["url"]
       }
     }
+  },
+  // ---- FS Marketing MCP tools (https://mcp.fsmarketing.pro/mcp) -------------
+  {
+    type: "function",
+    function: {
+      name: "health",
+      description: "FS Marketing MCP: check the FS Marketing API health and build info.",
+      parameters: { type: "object", properties: {} }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_products",
+      description: "FS Marketing MCP: list products in the FS Marketing catalogue.",
+      parameters: {
+        type: "object",
+        properties: { limit: { type: "number", description: "Max rows to return" } }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_jobs",
+      description: "FS Marketing MCP: list background jobs (imports, exports, renders) and their status.",
+      parameters: {
+        type: "object",
+        properties: { limit: { type: "number", description: "Max rows to return" } }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_assets",
+      description: "FS Marketing MCP: list stored media assets.",
+      parameters: {
+        type: "object",
+        properties: { limit: { type: "number", description: "Max rows to return" } }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_videos",
+      description: "FS Marketing MCP: list rendered videos.",
+      parameters: {
+        type: "object",
+        properties: { limit: { type: "number", description: "Max rows to return" } }
+      }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "export_products",
+      description: "FS Marketing MCP: export the product catalogue.",
+      parameters: { type: "object", properties: {} }
+    }
+  },
+  {
+    type: "function",
+    function: {
+      name: "import_tiktok",
+      description: "FS Marketing MCP: queue a TikTok Shop import job for a product URL.",
+      parameters: {
+        type: "object",
+        properties: { url: { type: "string", description: "Product URL to import" } },
+        required: ["url"]
+      }
+    }
   }
 ];
 
+// Names routed to the remote MCP endpoint instead of a local implementation.
+const MCP_TOOL_NAMES = new Set([
+  "health",
+  "list_products",
+  "list_jobs",
+  "list_assets",
+  "list_videos",
+  "export_products",
+  "import_tiktok"
+]);
+
 async function runTool(env, name, args) {
   try {
+    if (MCP_TOOL_NAMES.has(name)) {
+      if (!isMcpOAuthConfigured(env)) return `MCP tool ${name} unavailable: MCP OAuth client is not configured on this Worker.`;
+      return await callMcpTool(env, name, args);
+    }
     if (name === "calculator") {
       const expr = String(args.expression || "");
       if (!/^[0-9+\-*/(). %]+$/.test(expr)) return "Refused: only arithmetic is allowed.";
@@ -799,6 +894,66 @@ export async function handleSpaApi(request, env, ctx) {
     return json({ ok: true, default: "Auto", agent: "v2", models, freeModels });
   }
 
+  if (path === "/api/mcp/status" && method === "GET") {
+    // Live view of the MCP OAuth client: cached token expiry, refresh counter
+    // and a real tools/list probe. `?refresh=1` forces a refresh-token grant
+    // first, which is how token renewal is exercised from the outside.
+    const forceRefresh = url.searchParams.get("refresh") === "1";
+    const simulateExpiry = url.searchParams.get("expire") === "1";
+    if (simulateExpiry && isMcpOAuthConfigured(env)) {
+      await expireCachedMcpToken(env);
+    }
+    if (forceRefresh && isMcpOAuthConfigured(env)) {
+      try {
+        await getMcpAccessToken(env, { forceRefresh: true });
+      } catch (error) {
+        return json({ ok: false, error: String(error?.code || error?.message || error), refreshed: false }, 502);
+      }
+    }
+    const status = await mcpOAuthStatus(env, { probe: true });
+    return json({ ok: status.configured && (!status.probe || status.probe.ok), ...status, forcedRefresh: forceRefresh, simulatedExpiry: simulateExpiry });
+  }
+
+  if (path === "/api/mcp/tools" && method === "GET") {
+    const listed = await listMcpTools(env);
+    return json({ ok: listed.ok, error: listed.error, count: listed.tools.length, tools: listed.tools });
+  }
+
+  // Internal JSON-RPC bridge for the A2A worker: reuses this Worker's MCP OAuth
+  // client (refresh + expiry handling) so callers never hold access tokens.
+  if (path === "/api/mcp/rpc" && method === "POST") {
+    const supplied = request.headers.get("x-fsm-internal") || "";
+    if (!env.FSM_INTERNAL_TOKEN || supplied !== env.FSM_INTERNAL_TOKEN) return json({ error: "forbidden" }, 403);
+    let body = null;
+    try {
+      body = await request.json();
+    } catch {
+      body = null;
+    }
+    if (!body || body.jsonrpc !== "2.0" || typeof body.method !== "string") return json({ error: "invalid_request" }, 400);
+    const rpcId = body.id ?? null;
+    if (body.method === "initialize") {
+      return json({
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fsmarketing-mcp", version: "1.0.0" } },
+      });
+    }
+    if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (body.method === "tools/list") {
+      const listed = await listMcpTools(env);
+      if (!listed.ok) return json({ jsonrpc: "2.0", id: rpcId, error: { code: -32000, message: listed.error || "tools_list_failed" } });
+      return json({ jsonrpc: "2.0", id: rpcId, result: { tools: listed.tools } });
+    }
+    if (body.method === "tools/call") {
+      const toolName = body.params?.name;
+      const text = String(await callMcpTool(env, toolName, body.params?.arguments || {}));
+      const isError = text.startsWith(`MCP tool ${toolName} failed:`) || text.startsWith(`MCP tool ${toolName} error:`);
+      return json({ jsonrpc: "2.0", id: rpcId, result: { content: [{ type: "text", text }], isError } });
+    }
+    return json({ jsonrpc: "2.0", id: rpcId, error: { code: -32601, message: `Method not found: ${body.method}` } });
+  }
+
   if (path === "/api/providers/status" && method === "GET") {
     const has = (name) => Boolean(String(env[name] || "").trim());
     const providers = Object.keys(MODEL_ROUTES)
@@ -1135,6 +1290,10 @@ export async function handleSpaApi(request, env, ctx) {
     });
   }
 
+  // The legacy REST surface (/api/v1/*) is owned by the application bundle in
+  // index.js. Return null so the entry worker forwards the request to it
+  // instead of answering with a SPA 404 (the MCP backend reads these routes).
+  if (path === "/api/v1" || path.startsWith("/api/v1/")) return null;
   if (path.startsWith("/api/")) return json({ error: "not_found" }, 404);
   return null;
 }
