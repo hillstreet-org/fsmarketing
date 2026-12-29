@@ -13,27 +13,31 @@
 const SERVICE = "fsmarketing-status";
 const VERSION = "1.0.0";
 const STANDARD = "HillStreet Domain Architecture v1.0.0";
-const PROBE_TIMEOUT_MS = 5000;
+const PROBE_TIMEOUT_MS = 8000;
+const PROBE_ATTEMPTS = 2;
+const PROBE_RETRY_DELAY_MS = 400;
 
 const SERVICES = [
   { id: "website", name: "Website (fsmarketing.pro)", url: "https://fsmarketing.pro/", expect: "html" },
   { id: "app", name: "Application (app.fsmarketing.pro)", url: "https://app.fsmarketing.pro/health", expect: "json" },
   { id: "api", name: "REST API (api.fsmarketing.pro)", url: "https://api.fsmarketing.pro/ready", expect: "json" },
   { id: "mcp", name: "MCP (mcp.fsmarketing.pro)", url: "https://mcp.fsmarketing.pro/ready", expect: "json" },
-  { id: "hooks", name: "Webhooks (hooks.fsmarketing.pro)", url: "https://hooks.fsmarketing.pro/ready", expect: "json" },
-  { id: "docs", name: "Docs (docs.fsmarketing.pro)", url: "https://docs.fsmarketing.pro/health", expect: "json" }
+  { id: "hooks", name: "Webhooks (hooks.fsmarketing.pro)", url: "https://hooks.fsmarketing.pro/ready", expect: "json", binding: "HOOKS" },
+  { id: "docs", name: "Docs (docs.fsmarketing.pro)", url: "https://docs.fsmarketing.pro/health", expect: "json", binding: "DOCS" }
 ];
 
-async function probe(service) {
+async function probe(service, env) {
+  const bound = service.binding && env && env[service.binding];
   const started = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
-    const response = await fetch(service.url, {
+    const init = {
       signal: controller.signal,
       headers: { "user-agent": "fsmarketing-status/1.0", accept: service.expect === "html" ? "text/html" : "application/json" },
       cf: { cacheTtl: 0, cacheEverything: false }
-    });
+    };
+    const response = bound ? await bound.fetch(service.url, init) : await fetch(service.url, init);
     clearTimeout(timer);
     const elapsed = Date.now() - started;
     let declared = null;
@@ -60,6 +64,8 @@ async function probe(service) {
       http: response.status,
       declared: declared,
       checks: detail,
+      transport: bound ? "service-binding" : "public-fetch",
+      attempts: 1,
       latency_ms: elapsed
     };
   } catch (error) {
@@ -77,8 +83,26 @@ async function probe(service) {
   }
 }
 
-async function collect() {
-  const results = await Promise.all(SERVICES.map(probe));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Probes run one at a time and retry once: concurrent worker-to-worker
+// subrequests on the same zone intermittently returned 522 from the edge even
+// though the target service was healthy (verified by external probes).
+async function probeWithRetry(service, env) {
+  let last = null;
+  for (let attempt = 1; attempt <= PROBE_ATTEMPTS; attempt += 1) {
+    const result = await probe(service, env);
+    result.attempts = attempt;
+    if (result.status === "operational") return result;
+    last = result;
+    if (attempt < PROBE_ATTEMPTS) await sleep(PROBE_RETRY_DELAY_MS);
+  }
+  return last;
+}
+
+async function collect(env) {
+  const results = [];
+  for (const service of SERVICES) results.push(await probeWithRetry(service, env));
   const down = results.filter((r) => r.status === "outage").length;
   const degraded = results.filter((r) => r.status === "degraded").length;
   return {
@@ -169,11 +193,11 @@ const worker = {
     }
 
     if (path === "/api/status" || path === "/status.json") {
-      return jsonResponse(await collect());
+      return jsonResponse(await collect(env));
     }
 
     if (path === "/" && (request.method === "GET" || request.method === "HEAD")) {
-      const document = await collect();
+      const document = await collect(env);
       return new Response(html(document), {
         status: 200,
         headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" }
