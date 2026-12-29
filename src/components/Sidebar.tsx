@@ -387,6 +387,17 @@ export function Sidebar({
                   <SlidersHorizontal className="w-4 h-4 text-[#A1A1AA]" />
                   <span>Customize sidebar</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onOpenAccountModal('settings');
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] text-[#D4D4D8] hover:bg-[#26262C] transition-colors"
+                >
+                  <Settings className="w-4 h-4 text-[#A1A1AA]" />
+                  <span>Settings</span>
+                </button>
               </div>
             )}
           </div>

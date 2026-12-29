@@ -39,6 +39,7 @@ import {
   CustomizeSidebarModal,
   DesktopModal,
 } from './components/WorkspaceModals';
+import { SettingsView } from './components/SettingsView';
 
 const STORAGE_KEY = 'accio-work-workspace-v1';
 const THEME_KEY = 'fsmarketing-theme';
@@ -135,6 +136,7 @@ export default function App() {
     const timer = window.setTimeout(() => setOauthCallback(false), 15000);
     return () => window.clearTimeout(timer);
   }, [oauthCallback]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [accountTab, setAccountTab] = useState<
     'plan' | 'settings' | 'about' | 'help' | 'tutorials' | 'preferences' | null
   >(null);
@@ -545,7 +547,14 @@ export default function App() {
     pinnedMoreItems: state.pinnedMoreItems,
     onOpenCustomizeSidebar: () => setCustomizeSidebarOpen(true),
     onOpenDesktopModal: () => setDesktopModalOpen(true),
-    onOpenAccountModal: (tab: typeof accountTab) => setAccountTab(tab),
+    onOpenAccountModal: (tab: typeof accountTab) => {
+      if (tab === 'settings') {
+        setAccountTab(null);
+        setSettingsOpen(true);
+        return;
+      }
+      setAccountTab(tab);
+    },
     onOpenAuthModal: () => setLoginOpen(true),
     signedIn,
     authReady: authLoaded,
@@ -940,6 +949,22 @@ export default function App() {
       />
 
       <DesktopModal open={desktopModalOpen} onClose={() => setDesktopModalOpen(false)} />
+
+      {settingsOpen && (
+        <SettingsView
+          profile={state.profile}
+          theme={theme}
+          onToggleTheme={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+          onUpdateProfile={(patch) =>
+            setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }))
+          }
+          onOpenAuthModal={() => {
+            setSettingsOpen(false);
+            setLoginOpen(true);
+          }}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
 
       <AccountModal
         tab={accountTab}
