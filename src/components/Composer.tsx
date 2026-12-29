@@ -9,6 +9,7 @@ import {
   Cloud,
   FileText,
   Mic,
+  Sparkles,
   MicOff,
   Paperclip,
   Plus,
@@ -80,6 +81,7 @@ export function Composer({
   const modelAvailability = useModelAvailability();
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [isListening, setIsListening] = useState(false);
+  const [enhancing, setEnhancing] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -157,6 +159,25 @@ export function Composer({
     setMenuOpen(false);
     setSubmenu('none');
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleEnhance = async () => {
+    const text = value.trim();
+    if (!text || enhancing) return;
+    setEnhancing(true);
+    try {
+      const res = await fetch('/api/enhance', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      if (data?.ok && typeof data.text === 'string' && data.text.trim()) onChange(data.text.trim());
+    } catch {
+      /* keep the draft unchanged */
+    } finally {
+      setEnhancing(false);
+    }
   };
 
   const toggleVoice = () => {
@@ -533,6 +554,23 @@ export function Composer({
 
           {/* Right toolbar controls */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleEnhance}
+              disabled={!value.trim() || enhancing}
+              aria-label="Enhance prompt"
+              title="Enhance prompt"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                enhancing
+                  ? 'text-[#34D399] animate-pulse'
+                  : value.trim()
+                    ? 'text-[#A1A1AA] hover:text-white hover:bg-[#25252A]'
+                    : 'text-[#52525B] cursor-not-allowed'
+              }`}
+            >
+              <Sparkles className={`w-4 h-4 ${enhancing ? 'animate-spin' : ''}`} />
+            </button>
+
             <div className="relative" ref={modelRef}>
               <button
                 type="button"

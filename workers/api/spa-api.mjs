@@ -765,6 +765,24 @@ export async function handleSpaApi(request, env, ctx) {
     });
   }
 
+  if (path === "/api/enhance" && method === "POST") {
+    let body = {};
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+    const raw = String(body.text || "").trim().slice(0, 4000);
+    if (!raw) return json({ ok: false, error: "Nothing to enhance" }, 400);
+    const system = "You rewrite a short user request into a clear, specific, professional prompt for an AI agent. Keep the user's language and intent. Return only the improved prompt, no preamble, no quotes, max 120 words.";
+    try {
+      const improved = await runAgentLoop(env, { system, prompt: raw, model: "" });
+      return json({ ok: true, text: String(improved.text || "").trim() || raw, model: improved.model });
+    } catch (error) {
+      return json({ ok: true, text: `Please help me with this and walk me through the steps: ${raw}`, model: "fallback" });
+    }
+  }
+
   if (path === "/api/models" && method === "GET") {
     const models = Object.keys(MODEL_ROUTES).map((id) => {
       const route = MODEL_ROUTES[id];
