@@ -60,6 +60,10 @@ function mergeWorkspaceState(parsed: Partial<WorkspaceState>): WorkspaceState {
   const existingSkillIds = new Set(existingSkills.map((s) => s.id));
   const missingSkills = INITIAL_WORKSPACE_STATE.skills.filter((s) => !existingSkillIds.has(s.id));
 
+  const existingPlugins = Array.isArray(parsed.plugins) ? parsed.plugins : [];
+  const existingPluginIds = new Set(existingPlugins.map((p) => p.id));
+  const missingPlugins = INITIAL_WORKSPACE_STATE.plugins.filter((p) => !existingPluginIds.has(p.id));
+
   const savedPinned = Array.isArray(parsed.pinnedMoreItems) ? parsed.pinnedMoreItems : undefined;
   const pinnedMoreItems =
     savedPinned && savedPinned.length > 0
@@ -71,6 +75,7 @@ function mergeWorkspaceState(parsed: Partial<WorkspaceState>): WorkspaceState {
     ...parsed,
     model: normalizeModel(parsed.model),
     skills: [...existingSkills, ...missingSkills],
+    plugins: [...existingPlugins, ...missingPlugins],
     pinnedMoreItems,
     profile: {
       ...INITIAL_WORKSPACE_STATE.profile,
@@ -725,6 +730,14 @@ export default function App() {
             skills={state.skills}
             connectors={state.connectors}
             onTogglePlugin={togglePlugin}
+            onInstallPlugin={(id) => {
+              setState((prev) => ({
+                ...prev,
+                plugins: prev.plugins.map((p) =>
+                  p.id === id ? { ...p, installed: true, enabled: true } : p
+                ),
+              }));
+            }}
             onAddPlugin={(payload) => {
               const plugin: PluginItem = {
                 ...payload,

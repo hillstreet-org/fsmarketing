@@ -921,6 +921,184 @@ export async function handleSpaApi(request, env, ctx) {
     }
   }
 
+
+  // ---- Composio connector platform ------------------------------------------
+  if (path === "/api/composio/toolkits" && method === "GET") {
+    const key = env.COMPOSIO_API_KEY;
+    if (!key) return json({ error: "composio_not_configured", items: [] }, 200);
+    const kv = env.fsmarketing_wk;
+    const cacheKey = "composio:toolkits:v1";
+    if (kv) {
+      const cached = await kv.get(cacheKey, "json");
+      if (cached && Array.isArray(cached.items) && cached.items.length) {
+        const q = (url.searchParams.get("search") || "").toLowerCase().trim();
+        const items = q
+          ? cached.items.filter((t) => t.name.toLowerCase().includes(q) || t.slug.includes(q) || (t.description || "").toLowerCase().includes(q))
+          : cached.items;
+        return json({ items, cached: true, total: cached.items.length });
+      }
+    }
+    const all = [];
+    for (let cursor = null, page = 0; page < 6; page += 1) {
+      const qs = new URLSearchParams({ limit: "200" });
+      if (cursor) qs.set("cursor", cursor);
+      const res = await fetch(`https://backend.composio.dev/api/v3.1/toolkits?${qs}`, {
+        headers: { "x-api-key": key }
+      });
+      if (!res.ok) return json({ error: "composio_upstream_error", status: res.status, items: all }, 200);
+      const data = await res.json();
+      const items = Array.isArray(data.items) ? data.items : [];
+      for (const t of items) {
+        all.push({
+          slug: t.slug,
+          name: t.name,
+          description: t.meta?.description || "",
+          logo: t.meta?.logo || "",
+          tools: t.meta?.tools_count || 0,
+          triggers: t.meta?.triggers_count || 0,
+          categories: (t.meta?.categories || []).map((c) => c.name),
+          auth: t.auth_schemes || [],
+          noAuth: Boolean(t.no_auth)
+        });
+      }
+      cursor = data.next_cursor || null;
+      if (!cursor) break;
+    }
+    all.sort((a, b) => a.name.localeCompare(b.name));
+    if (kv) await kv.put(cacheKey, JSON.stringify({ items: all, savedAt: Date.now() }), { expirationTtl: 3600 });
+    const q = (url.searchParams.get("search") || "").toLowerCase().trim();
+    const items = q
+      ? all.filter((t) => t.name.toLowerCase().includes(q) || t.slug.includes(q) || (t.description || "").toLowerCase().includes(q))
+      : all;
+    return json({ items, cached: false, total: all.length });
+  }
+
+  if (path === "/api/composio/connections" && method === "GET") {
+    const key = env.COMPOSIO_API_KEY;
+    const userId = url.searchParams.get("user_id") || env.COMPOSIO_USER_ID || "";
+    if (!key) return json({ error: "composio_not_configured", items: [] }, 200);
+    const qs = new URLSearchParams({ limit: "200" });
+    if (userId) qs.set("user_ids", userId);
+    const res = await fetch(`https://backend.composio.dev/api/v3.1/connected_accounts?${qs}`, {
+      headers: { "x-api-key": key }
+    });
+    if (!res.ok) return json({ error: "composio_upstream_error", status: res.status, items: [] }, 200);
+    const data = await res.json();
+    const items = (data.items || []).map((c) => ({
+      id: c.id,
+      toolkit: c.toolkit?.slug || "",
+      status: c.status,
+      userId: c.user_id,
+      authConfigId: c.auth_config?.id || "",
+      account: c.word_id || c.alias || ""
+    }));
+    return json({ items, userId });
+  }
+
+  if (path === "/api/composio/connect" && method === "POST") {
+    const key = env.COMPOSIO_API_KEY;
+    if (!key) return json({ error: "composio_not_configured" }, 200);
+    let body = {};
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+    const toolkit = String(body.toolkit || "").toLowerCase();
+    const userId = String(body.user_id || env.COMPOSIO_USER_ID || "");
+    if (!toolkit) return json({ error: "toolkit_required" }, 400);
+    const cfgRes = await fetch(`https://backend.composio.dev/api/v3.1/auth_configs?toolkit_slug=${encodeURIComponent(toolkit)}&limit=50`, {
+      headers: { "x-api-key": key }
+    });
+    let authConfigId = "";
+    if (cfgRes.ok) {
+      const cfg = await cfgRes.json();
+      const enabled = (cfg.items || []).filter((c) => c.status === "ENABLED");
+      const managed = enabled.find((c) => c.is_composio_managed) || enabled[0];
+      authConfigId = managed?.id || "";
+    }
+    if (!authConfigId) {
+      const create = await fetch("https://backend.composio.dev/api/v3.1/auth_configs", {
+        method: "POST",
+        headers: { "x-api-key": key, "content-type": "application/json" },
+        body: JSON.stringify({ toolkit: { slug: toolkit }, auth_scheme: "OAUTH2", use_composio_managed_auth: true })
+      });
+      if (create.ok) {
+        const made = await create.json();
+        authConfigId = made.auth_config?.id || made.id || "";
+      }
+    }
+    if (!authConfigId) return json({ error: "auth_config_unavailable", toolkit }, 200);
+    const origin = url.origin;
+    const linkRes = await fetch("https://backend.composio.dev/api/v3.1/connected_accounts/link", {
+      method: "POST",
+      headers: { "x-api-key": key, "content-type": "application/json" },
+      body: JSON.stringify({ auth_config_id: authConfigId, user_id: userId, callback_url: `${origin}/api/composio/callback` })
+    });
+    const link = await linkRes.json().catch(() => ({}));
+    if (!linkRes.ok) {
+      return json({ error: "composio_link_failed", status: linkRes.status, detail: link?.message || link?.error || "" }, 200);
+    }
+    return json({
+      ok: true,
+      toolkit,
+      authConfigId,
+      redirectUrl: link.redirect_url || "",
+      connectedAccountId: link.id || link.connected_account_id || ""
+    });
+  }
+
+  if (path === "/api/composio/callback" && method === "GET") {
+    const target = new URL("/plugins?tab=connectors&connected=1", url.origin);
+    return Response.redirect(target.toString(), 302);
+  }
+
+  if (path === "/api/composio/session" && method === "POST") {
+    const key = env.COMPOSIO_API_KEY;
+    if (!key) return json({ error: "composio_not_configured" }, 200);
+    let body = {};
+    try {
+      body = await request.json();
+    } catch {
+      body = {};
+    }
+    const userId = String(body.user_id || env.COMPOSIO_USER_ID || "");
+    const configId = String(body.session_config_id || env.COMPOSIO_SESSION_CONFIG_ID || "");
+    const payload = { user_id: userId };
+    if (configId) payload.experimental = { session_config_id: configId };
+    const res = await fetch("https://backend.composio.dev/api/v3.1/tool_router/session", {
+      method: "POST",
+      headers: { "x-api-key": key, "content-type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return json({ error: "composio_session_failed", status: res.status }, 200);
+    return json({
+      ok: true,
+      sessionId: data.session_id || "",
+      mcpUrl: data.mcp?.url || "",
+      tools: data.tool_router_tools || [],
+      userId,
+      sessionConfigId: configId
+    });
+  }
+
+  if (path === "/api/composio/status" && method === "GET") {
+    const key = env.COMPOSIO_API_KEY;
+    if (!key) return json({ configured: false });
+    const res = await fetch("https://backend.composio.dev/api/v3.1/toolkits?limit=1", {
+      headers: { "x-api-key": key }
+    });
+    return json({
+      configured: true,
+      upstream: res.status,
+      ok: res.ok,
+      userId: env.COMPOSIO_USER_ID || "",
+      projectId: env.COMPOSIO_PROJECT_ID || "",
+      sessionConfigId: env.COMPOSIO_SESSION_CONFIG_ID || ""
+    });
+  }
+
   if (path.startsWith("/api/")) return json({ error: "not_found" }, 404);
   return null;
 }

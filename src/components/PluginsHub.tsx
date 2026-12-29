@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -35,6 +35,7 @@ interface PluginsHubProps {
   onAddSkill?: (skill: Omit<SkillItem, 'id' | 'enabled'>) => void;
   onDeleteSkill?: (id: string) => void;
   onUpdateConnector: (id: string, patch: Partial<ConnectorItem>) => void;
+  onInstallPlugin?: (id: string) => void;
 }
 
 export function PluginsHub({
@@ -51,8 +52,23 @@ export function PluginsHub({
   onAddSkill,
   onDeleteSkill,
   onUpdateConnector,
+  onInstallPlugin,
 }: PluginsHubProps) {
-  const [pluginView, setPluginView] = useState<'my' | 'marketplace'>('my');
+  const [pluginView, setPluginView] = useState<'my' | 'marketplace'>('marketplace');
+  const [categoryFilter, setCategoryFilter] = useState('All');
+  const [installing, setInstalling] = useState<PluginItem | null>(null);
+  const [installStep, setInstallStep] = useState(0);
+
+  type ComposioApp = { slug: string; name: string; description: string; logo: string; tools: number };
+  const [composio, setComposio] = useState<{
+    loading: boolean;
+    items: ComposioApp[];
+    total: number;
+    connected: Record<string, string>;
+    error: string;
+  }>({ loading: false, items: [], total: 0, connected: {}, error: '' });
+  const [composioLimit, setComposioLimit] = useState(48);
+  const [connectingSlug, setConnectingSlug] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState('All');
   const [connectorCat, setConnectorCat] = useState<'All' | ConnectorItem['category']>('All');
@@ -114,6 +130,96 @@ export function PluginsHub({
     }
     return true;
   });
+
+  const pluginCategories = Array.from(new Set(plugins.map((p) => p.category))).filter(
+    (c) => c !== 'All'
+  );
+
+  const pluginGroups = (() => {
+    const map = new Map<string, PluginItem[]>();
+    for (const p of filteredPlugins) {
+      if (categoryFilter !== 'All' && p.category !== categoryFilter) continue;
+      const list = map.get(p.category) || [];
+      list.push(p);
+      map.set(p.category, list);
+    }
+    return Array.from(map.entries()).map(([category, items]) => ({ category, items }));
+  })();
+
+  const installCbRef = useRef(onInstallPlugin);
+  installCbRef.current = onInstallPlugin;
+  const installingId = installing?.id ?? null;
+
+  useEffect(() => {
+    if (!installingId) return;
+    setInstallStep(0);
+    const t1 = window.setTimeout(() => setInstallStep(1), 900);
+    const t2 = window.setTimeout(() => setInstallStep(2), 2000);
+    const t3 = window.setTimeout(() => {
+      setInstallStep(3);
+      installCbRef.current?.(installingId);
+    }, 3100);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, [installingId]);
+
+  const composioLoadedRef = useRef(false);
+  useEffect(() => {
+    if (subTab !== 'connectors' || composioLoadedRef.current) return;
+    composioLoadedRef.current = true;
+    let active = true;
+    setComposio((c) => ({ ...c, loading: true, error: '' }));
+    Promise.all([
+      fetch('/api/composio/toolkits').then((r) => r.json()).catch(() => ({ items: [] })),
+      fetch('/api/composio/connections').then((r) => r.json()).catch(() => ({ items: [] })),
+    ])
+      .then(([tk, conn]) => {
+        if (!active) return;
+        const connected: Record<string, string> = {};
+        for (const c of conn?.items || []) {
+          if (c?.status === 'ACTIVE' && c?.toolkit) connected[c.toolkit] = c.account || 'connected';
+        }
+        setComposio({
+          loading: false,
+          items: Array.isArray(tk?.items) ? tk.items : [],
+          total: tk?.total || 0,
+          connected,
+          error: tk?.error || '',
+        });
+      })
+      .catch(() => {
+        if (active) setComposio((c) => ({ ...c, loading: false, error: 'unavailable' }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [subTab]);
+
+  const connectComposio = async (slug: string) => {
+    setConnectingSlug(slug);
+    try {
+      const res = await fetch('/api/composio/connect', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ toolkit: slug }),
+      });
+      const data = await res.json();
+      if (data?.redirectUrl) {
+        window.open(data.redirectUrl, '_blank', 'noopener,noreferrer');
+      }
+      setComposio((c) => ({
+        ...c,
+        error: data?.redirectUrl ? '' : data?.error || 'connect_failed',
+      }));
+    } catch {
+      setComposio((c) => ({ ...c, error: 'connect_failed' }));
+    } finally {
+      setConnectingSlug(null);
+    }
+  };
 
   const filteredSkills = skills.filter((s) => {
     if (!search.trim()) return true;
@@ -190,10 +296,10 @@ export function PluginsHub({
                     onChangeSubTab(item.id);
                     setSearch('');
                   }}
-                  className={`px-4 py-1.5 rounded-full text-[13.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-3.5 py-1.5 rounded-lg text-[13.5px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
-                      ? 'bg-[#172821] border border-[#245340] text-[#34D399]'
-                      : 'text-[#9CA3AF] hover:text-white border border-transparent'
+                      ? 'bg-[#26262B] text-white'
+                      : 'text-[#9CA3AF] hover:text-white'
                   }`}
                 >
                   {item.label}
@@ -240,13 +346,13 @@ export function PluginsHub({
 
         {/* ======================== PLUGINS TAB ======================== */}
         {subTab === 'plugins' && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-[#222226] pb-2.5">
-              <div className="flex items-center gap-6">
+          <div className="space-y-5">
+            <div className="flex items-center justify-between gap-4 border-b border-[#1F1F24]">
+              <div className="flex items-center gap-7">
                 <button
                   type="button"
                   onClick={() => setPluginView('my')}
-                  className={`text-[14px] font-medium pb-2.5 -mb-[11px] border-b-2 transition-colors ${
+                  className={`text-[13.5px] font-medium pb-2.5 -mb-px border-b-2 transition-colors ${
                     pluginView === 'my'
                       ? 'text-white border-white'
                       : 'text-[#8E8E98] border-transparent hover:text-[#D4D4D8]'
@@ -257,7 +363,7 @@ export function PluginsHub({
                 <button
                   type="button"
                   onClick={() => setPluginView('marketplace')}
-                  className={`text-[14px] font-medium pb-2.5 -mb-[11px] border-b-2 transition-colors ${
+                  className={`text-[13.5px] font-medium pb-2.5 -mb-px border-b-2 transition-colors ${
                     pluginView === 'marketplace'
                       ? 'text-white border-white'
                       : 'text-[#8E8E98] border-transparent hover:text-[#D4D4D8]'
@@ -267,98 +373,103 @@ export function PluginsHub({
                 </button>
               </div>
 
-              <div className="relative">
-                <select
-                  value={sourceFilter}
-                  onChange={(e) => setSourceFilter(e.target.value)}
-                  className="appearance-none bg-transparent pr-6 pl-2 py-1 text-[13px] text-[#B4B4BE] hover:text-white focus:outline-none cursor-pointer"
-                >
-                  {sources.map((src) => (
-                    <option key={src} value={src} className="bg-[#18181B] text-white">
-                      {src === 'All' ? 'Sources' : src}
+              <div className="flex items-center gap-5 pb-2">
+                <div className="relative">
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    aria-label="Categories"
+                    className="appearance-none bg-transparent pr-6 pl-1 py-1 text-[12.5px] text-[#B4B4BE] hover:text-white focus:outline-none cursor-pointer"
+                  >
+                    <option value="All" className="bg-[#18181B] text-white">
+                      Categories
                     </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-3.5 h-3.5 text-[#71717A] absolute right-1 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    {pluginCategories.map((cat) => (
+                      <option key={cat} value={cat} className="bg-[#18181B] text-white">
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#71717A] absolute right-1 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+                <div className="relative">
+                  <select
+                    value={sourceFilter}
+                    onChange={(e) => setSourceFilter(e.target.value)}
+                    aria-label="Sources"
+                    className="appearance-none bg-transparent pr-6 pl-1 py-1 text-[12.5px] text-[#B4B4BE] hover:text-white focus:outline-none cursor-pointer"
+                  >
+                    <option value="All" className="bg-[#18181B] text-white">
+                      Sources
+                    </option>
+                    {sources.map((src) => (
+                      <option key={src} value={src} className="bg-[#18181B] text-white">
+                        {src}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="w-3.5 h-3.5 text-[#71717A] absolute right-1 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
               </div>
             </div>
 
-            <p className="text-[12.5px] text-[#8E8E98]">
-              {pluginView === 'my'
-                ? 'Showing installed plugins available to your agents.'
-                : 'Browse all workspace plugins and toggle them on in your composer.'}
-            </p>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredPlugins.map((plugin) => (
-                <div
-                  key={plugin.id}
-                  className="rounded-2xl bg-[#151518] border border-[#26262C] hover:border-[#393942] p-5 flex flex-col justify-between gap-4 transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
+            {pluginGroups.length === 0 ? (
+              <p className="text-[13px] text-[#71717A] py-10 text-center">No plugins match your search.</p>
+            ) : (
+              pluginGroups.map((group) => (
+                <div key={group.category} className="space-y-3">
+                  <h2 className="text-[15px] font-semibold text-white">{group.category}</h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 min-[1180px]:grid-cols-3 gap-3">
+                    {group.items.map((plugin) => (
                       <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center text-[12px] font-bold text-white border border-white/10 shrink-0"
-                        style={{ backgroundColor: plugin.iconBg }}
+                        key={plugin.id}
+                        className="rounded-xl bg-[#151517] border border-[#232329] hover:border-[#34343C] px-4 py-3.5 transition-colors"
                       >
-                        {plugin.iconLabel}
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-[14.5px] font-semibold text-white truncate">
-                          {plugin.name}
-                        </h3>
-                        <p className="text-[12px] text-[#8E8E98] truncate">
-                          {plugin.author} · {plugin.enabled ? 'Enabled' : 'Disabled'}
+                        <div className="flex items-start gap-3">
+                          <div
+                            className="w-9 h-9 rounded-lg flex items-center justify-center text-[11px] font-bold text-white shrink-0"
+                            style={{ backgroundColor: plugin.iconBg }}
+                          >
+                            {plugin.iconLabel}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h3 className="text-[13.5px] font-semibold text-white truncate leading-5">
+                              {plugin.name}
+                            </h3>
+                            <p className="text-[11.5px] text-[#8E8E98] truncate">{plugin.author}</p>
+                          </div>
+                          {plugin.installed ? (
+                            <button
+                              type="button"
+                              onClick={() => onChatWithPlugin(plugin)}
+                              title={`Use ${plugin.name} in a task`}
+                              className="w-7 h-7 rounded-full flex items-center justify-center text-[#A1A1AA] hover:text-white hover:bg-[#22222A] transition-colors shrink-0"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setInstalling(plugin)}
+                              title={`Install ${plugin.name}`}
+                              className="w-7 h-7 rounded-full flex items-center justify-center text-[#D4D4D8] hover:text-white hover:bg-[#22222A] transition-colors shrink-0"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+                        <p className="mt-3 text-[12.5px] text-[#9CA3AF] leading-[1.55] line-clamp-3">
+                          {plugin.description}
                         </p>
                       </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      {plugin.authRequired && !plugin.authConnected ? (
-                        <button
-                          type="button"
-                          onClick={() => onCompletePluginAuth(plugin.id)}
-                          className="px-3 py-1 rounded-full bg-[#2B1F11] border border-[#B45309] text-[#F59E0B] text-[11.5px] font-medium hover:bg-[#3A2814] transition-colors whitespace-nowrap"
-                        >
-                          Auth incomplete
-                        </button>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onTogglePlugin(plugin.id)}
-                            className={`w-9 h-5 rounded-full p-0.5 transition-colors ${
-                              plugin.enabled ? 'bg-[#10B981]' : 'bg-[#34343B]'
-                            }`}
-                            aria-label={`Toggle ${plugin.name}`}
-                          >
-                            <span
-                              className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-                                plugin.enabled ? 'translate-x-4' : 'translate-x-0'
-                              }`}
-                            />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onChatWithPlugin(plugin)}
-                            className="w-8 h-8 rounded-full hover:bg-[#24242A] text-[#A1A1AA] hover:text-white flex items-center justify-center transition-colors"
-                            title={`Use ${plugin.name} in task`}
-                          >
-                            <MessageSquare className="w-4 h-4" />
-                          </button>
-                        </>
-                      )}
-                    </div>
+                    ))}
                   </div>
-
-                  <p className="text-[13px] text-[#9CA3AF] leading-relaxed line-clamp-2">
-                    {plugin.description}
-                  </p>
                 </div>
-              ))}
-            </div>
+              ))
+            )}
           </div>
         )}
+
 
         {/* ======================== SKILLS TAB ======================== */}
         {subTab === 'skills' && (
@@ -465,6 +576,88 @@ export function PluginsHub({
         {/* ======================== CONNECTORS TAB ======================== */}
         {subTab === 'connectors' && (
           <div className="space-y-4">
+            <div className="rounded-2xl border border-[#232329] bg-[#141417] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[14.5px] font-semibold text-white">App connectors</h2>
+                  <p className="text-[12px] text-[#8E8E98] mt-0.5">
+                    {composio.loading
+                      ? 'Loading available apps…'
+                      : `${composio.total || composio.items.length} apps available through Composio · ${
+                          Object.keys(composio.connected).length
+                        } connected`}
+                  </p>
+                </div>
+                {composio.error && (
+                  <span className="text-[11.5px] text-[#F59E0B]">{composio.error}</span>
+                )}
+              </div>
+
+              {composio.items.length > 0 && (
+                <>
+                  <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 min-[1180px]:grid-cols-3 gap-2.5">
+                    {composio.items
+                      .filter((t) => {
+                        if (!search.trim()) return true;
+                        const q = search.toLowerCase();
+                        return (
+                          t.name.toLowerCase().includes(q) ||
+                          t.slug.includes(q) ||
+                          (t.description || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .slice(0, composioLimit)
+                      .map((t) => {
+                        const isConnected = Boolean(composio.connected[t.slug]);
+                        return (
+                          <div
+                            key={t.slug}
+                            className="flex items-center gap-3 rounded-xl border border-[#232329] bg-[#17171A] px-3 py-2.5"
+                          >
+                            {t.logo ? (
+                              <img
+                                src={t.logo}
+                                alt={t.name}
+                                className="w-7 h-7 rounded-md bg-[#0E0E0F] object-contain shrink-0"
+                              />
+                            ) : (
+                              <div className="w-7 h-7 rounded-md bg-[#26262C] shrink-0" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="text-[12.5px] font-medium text-white truncate">{t.name}</p>
+                              <p className="text-[11px] text-[#71717A] truncate">
+                                {t.tools} tools
+                              </p>
+                            </div>
+                            {isConnected ? (
+                              <span className="text-[11.5px] text-[#34D399] shrink-0">Connected</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => connectComposio(t.slug)}
+                                disabled={connectingSlug === t.slug}
+                                className="text-[11.5px] text-[#60A5FA] hover:text-[#93C5FD] disabled:opacity-50 shrink-0"
+                              >
+                                {connectingSlug === t.slug ? 'Opening…' : 'Connect'}
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </div>
+                  {composioLimit < composio.items.length && (
+                    <button
+                      type="button"
+                      onClick={() => setComposioLimit((n) => n + 48)}
+                      className="mt-3 text-[12px] text-[#A1A1AA] hover:text-white"
+                    >
+                      Show more apps
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               {(['All', 'Commerce', 'Social Ops', 'Workspace & DevOps'] as const).map((cat) => (
                 <button
@@ -559,6 +752,83 @@ export function PluginsHub({
           </div>
         )}
       </div>
+
+      {/* Install plugin modal */}
+      {installing && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <div className="w-full max-w-[520px] rounded-2xl bg-[#1A1A1D] border border-[#2E2E35] px-6 py-6">
+            <div className="flex items-start gap-3.5">
+              <div
+                className="w-9 h-9 rounded-lg flex items-center justify-center text-[11px] font-bold text-white shrink-0"
+                style={{ backgroundColor: installing.iconBg }}
+              >
+                {installing.iconLabel}
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-[16px] font-semibold text-white">Install {installing.name}</h2>
+                <p className="mt-1 text-[12.5px] text-[#9CA3AF] leading-[1.6]">
+                  {installing.description}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 rounded-xl bg-[#141416] border border-[#232329] px-4 py-3 space-y-2.5">
+              <div className="flex items-center gap-2 text-[13px]">
+                {installStep > 0 ? (
+                  <Check className="w-3.5 h-3.5 text-[#34D399]" />
+                ) : (
+                  <span className="w-3.5 h-3.5 rounded-full border-2 border-[#3F3F46] border-t-[#60A5FA] animate-spin" />
+                )}
+                <span className="text-[#D4D4D8]">Initialize resources</span>
+              </div>
+
+              {installStep >= 1 && (
+                <div className="pl-1.5 border-l border-[#26262C] ml-1.5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-[12.5px] pl-2">
+                    {installStep > 1 ? (
+                      <Check className="w-3 h-3 text-[#34D399]" />
+                    ) : (
+                      <span className="w-3 h-3 rounded-full border-2 border-[#3F3F46] border-t-[#60A5FA] animate-spin" />
+                    )}
+                    <span className="text-[#B4B4BE]">
+                      {installing.authRequired ? 'Authorize accounts' : 'Install CLI tools'}
+                    </span>
+                  </div>
+                  <div className="ml-6 rounded-lg border border-[#26262C] bg-[#111113] px-3 py-2 space-y-1">
+                    {(installing.authRequired
+                      ? [installing.name, 'Accio MCP Setup']
+                      : ['Accio Computer Use', 'Accio MCP Setup']
+                    ).map((label) => (
+                      <p key={label} className="text-[11.5px] text-[#71717A]">
+                        {label}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {installStep >= 2 && (
+                <div className="flex items-center gap-2 text-[12.5px]">
+                  {installStep > 2 ? (
+                    <Check className="w-3.5 h-3.5 text-[#34D399]" />
+                  ) : (
+                    <span className="w-3.5 h-3.5 rounded-full border-2 border-[#3F3F46] border-t-[#60A5FA] animate-spin" />
+                  )}
+                  <span className="text-[#B4B4BE]">Load executable tools</span>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setInstalling(null)}
+              className="mt-4 w-full h-10 rounded-xl border border-[#2E2E35] hover:border-[#3F3F46] text-[13px] text-[#D4D4D8] hover:text-white transition-colors"
+            >
+              {installStep >= 3 ? 'Done' : 'Cancel Install'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Add Plugin Modal */}
       {addPluginOpen && (
