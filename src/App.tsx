@@ -1025,6 +1025,13 @@ export default function App() {
               : [...prev.pinnedMoreItems, id],
           }))
         }
+        onReorder={(order) => setState((prev) => ({ ...prev, pinnedMoreItems: order }))}
+        onRestore={() =>
+          setState((prev) => ({
+            ...prev,
+            pinnedMoreItems: ['knowledge', 'channels', 'docs', 'agenthub'] as typeof prev.pinnedMoreItems,
+          }))
+        }
         onClose={() => setCustomizeSidebarOpen(false)}
       />
 

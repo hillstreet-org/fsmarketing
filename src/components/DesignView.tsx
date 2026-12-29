@@ -87,6 +87,26 @@ export function DesignView({ onSaveToOutputs }: DesignViewProps) {
   const [goal, setGoal] = useState('Stop-the-scroll clicks & high conversion');
   const [model, setModel] = useState<ModelId>('Auto');
   const modelAvailability = useModelAvailability();
+  const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
+  const [pluginQuery, setPluginQuery] = useState('');
+  const [enabledPlugins, setEnabledPlugins] = useState<string[]>([
+    'Accio Sourcing Toolkit',
+    'Global Seller Agent',
+    'Documents',
+    'China E-Commerce Operation Toolkit',
+    'Presentations',
+    'Spreadsheets',
+    'Live Sites',
+  ]);
+  const DESIGN_PLUGINS = [
+    'Accio Sourcing Toolkit',
+    'Global Seller Agent',
+    'Documents',
+    'China E-Commerce Operation Toolkit',
+    'Presentations',
+    'Spreadsheets',
+    'Live Sites',
+  ];
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [showBriefOptions, setShowBriefOptions] = useState(false);
   const [refs, setRefs] = useState<RefMedia[]>([]);
@@ -369,18 +389,92 @@ export function DesignView({ onSaveToOutputs }: DesignViewProps) {
                     >
                       <Plus className="w-4 h-4" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowBriefOptions((v) => !v)}
-                      className={`h-7 px-2.5 rounded-full flex items-center gap-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap ${
-                        showBriefOptions
-                          ? 'bg-[#2E2E38] text-white'
-                          : 'text-[#D4D4D8] hover:bg-[#2F2F38] hover:text-white'
-                      }`}
-                    >
-                      <Puzzle className="w-3.5 h-3.5 text-[#A1A1AA]" />
-                      <span>Plugins</span>
-                    </button>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPluginMenuOpen((v) => !v);
+                          setShowBriefOptions(false);
+                        }}
+                        className={`h-7 px-2.5 rounded-full flex items-center gap-1.5 text-[12.5px] font-medium transition-colors whitespace-nowrap ${
+                          showBriefOptions || pluginMenuOpen
+                            ? 'bg-[#2E2E38] text-white'
+                            : 'text-[#D4D4D8] hover:bg-[#2F2F38] hover:text-white'
+                        }`}
+                      >
+                        <Puzzle className="w-3.5 h-3.5 text-[#A1A1AA]" />
+                        <span>Plugins</span>
+                      </button>
+
+                      {pluginMenuOpen && (
+                        <div className="absolute left-0 bottom-full mb-2 w-[300px] rounded-2xl bg-[#18181B] border border-[#2E2E35] shadow-2xl p-3 z-40">
+                          <input
+                            value={pluginQuery}
+                            onChange={(e) => setPluginQuery(e.target.value)}
+                            placeholder="Add files or photos"
+                            className="w-full h-9 px-3 rounded-lg bg-[#111113] border border-[#2D2D34] text-[13px] text-white placeholder:text-[#71717A] focus:outline-none"
+                          />
+                          <div className="mt-3 max-h-[240px] overflow-y-auto space-y-1.5">
+                            {DESIGN_PLUGINS.filter((p) =>
+                              p.toLowerCase().includes(pluginQuery.trim().toLowerCase())
+                            ).map((name) => {
+                              const on = enabledPlugins.includes(name);
+                              return (
+                                <div
+                                  key={name}
+                                  className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-[#222226]"
+                                >
+                                  <span className="w-6 h-6 rounded-md bg-[#2A2A32] flex items-center justify-center text-[10px] text-[#C4C4CE] shrink-0">
+                                    {name.slice(0, 1)}
+                                  </span>
+                                  <span className="flex-1 min-w-0 text-[12.5px] text-[#D4D4D8] truncate">
+                                    {name}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    aria-label={`Toggle ${name}`}
+                                    onClick={() =>
+                                      setEnabledPlugins((prev) =>
+                                        prev.includes(name)
+                                          ? prev.filter((n) => n !== name)
+                                          : [...prev, name]
+                                      )
+                                    }
+                                    className={`w-8 h-[18px] rounded-full p-0.5 transition-colors shrink-0 ${
+                                      on ? 'bg-[#10B981]' : 'bg-[#34343B]'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`block w-3.5 h-3.5 rounded-full bg-white transition-transform ${
+                                        on ? 'translate-x-3.5' : 'translate-x-0'
+                                      }`}
+                                    />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <button
+                            type="button"
+                            className="mt-2 w-full text-left px-2 py-2 text-[12.5px] text-[#A1A1AA] hover:text-white rounded-lg hover:bg-[#222226]"
+                          >
+                            Manage Plugins
+                          </button>
+                          <div className="mt-1 border-t border-[#26262C] pt-1">
+                            {['Skills', 'Knowledge Base'].map((label) => (
+                              <button
+                                key={label}
+                                type="button"
+                                className="w-full flex items-center justify-between px-2 py-2 text-[12.5px] text-[#D4D4D8] hover:bg-[#222226] rounded-lg"
+                              >
+                                <span>{label}</span>
+                                <span className="text-[#5B5B66]">›</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
                   {/* Locked emerald Design mode chip */}
