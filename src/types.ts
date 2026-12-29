@@ -128,6 +128,7 @@ export interface ToolCall {
   name: string;
   args: Record<string, unknown>;
   ok: boolean;
+  requestId?: string;
   durationMs: number;
   result: string;
 }
@@ -142,6 +143,9 @@ export interface ChatMessage {
   durationSec?: number;
   reasoningSteps?: string[];
   toolCalls?: ToolCall[];
+  requestId?: string;
+  durationMs?: number;
+  toolMs?: number;
   followUps?: string[];
   sources?: ChatSource[];
   feedback?: 'up' | 'down' | null;

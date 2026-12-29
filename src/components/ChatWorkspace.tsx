@@ -19,7 +19,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from 'lucide-react';
-import { ToolCallCard } from './ToolCallCard';
+import { ToolCallCard, formatLatency, groupToolCalls } from './ToolCallCard';
 import type {
   Agent,
   AgentGroup,
@@ -526,6 +526,16 @@ export function ChatWorkspace({
                         <span className="tabular-nums">
                           Worked for {msg.durationSec || 4}s
                         </span>
+                        {msg.toolCalls && msg.toolCalls.length > 0 && (
+                          <span className="text-[11.5px] text-[#71717A] tabular-nums">
+                            · {msg.toolCalls.length} {msg.toolCalls.length === 1 ? 'tool' : 'tools'} ·{' '}
+                            {formatLatency(
+                              typeof msg.toolMs === 'number'
+                                ? msg.toolMs
+                                : msg.toolCalls.reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0),
+                            )}
+                          </span>
+                        )}
                         <ChevronRight
                           className={`w-3.5 h-3.5 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
                         />
@@ -546,8 +556,8 @@ export function ChatWorkspace({
                               <div className="text-[10.5px] uppercase tracking-wider text-[#52525B]">
                                 Tool calls · {msg.toolCalls.length}
                               </div>
-                              {msg.toolCalls.map((call, cIdx) => (
-                                <ToolCallCard key={cIdx} call={call} />
+                              {groupToolCalls(msg.toolCalls).map((group, gIdx) => (
+                                <ToolCallCard key={`${group[0].name}-${gIdx}`} calls={group} />
                               ))}
                             </div>
                           )}
@@ -695,8 +705,8 @@ export function ChatWorkspace({
                     <div className="text-[10.5px] uppercase tracking-wider text-[#52525B]">
                       Tool calls · {streamingToolCalls.length}
                     </div>
-                    {streamingToolCalls.map((call, i) => (
-                      <ToolCallCard key={i} call={call} />
+                    {groupToolCalls(streamingToolCalls).map((group, i) => (
+                      <ToolCallCard key={`${group[0].name}-${i}`} calls={group} />
                     ))}
                   </div>
                 )}

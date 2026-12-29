@@ -629,7 +629,7 @@ function parseTextToolCall(content) {
 // Structured record for the reasoning panel: one entry per executed tool call.
 // `result` is the raw tool string (bounded); the UI parses JSON when possible.
 const TOOL_RESULT_LIMIT = 6000;
-function toolCallRecord(name, args, result, startedAt) {
+function toolCallRecord(name, args, result, startedAt, requestId) {
   const text = String(result ?? "");
   const ok = !/^MCP tool .*(failed|error|unavailable|reported an error)/i.test(text) &&
     !/^(Refused|Unknown MCP tool|The MCP tool backend)/i.test(text) &&
@@ -638,12 +638,22 @@ function toolCallRecord(name, args, result, startedAt) {
     name: String(name || "tool"),
     args: args && typeof args === "object" ? args : {},
     ok,
+    requestId: requestId || "",
     durationMs: Math.max(0, Date.now() - Number(startedAt || Date.now())),
     result: text.length > TOOL_RESULT_LIMIT ? `${text.slice(0, TOOL_RESULT_LIMIT)}\n...[truncated]` : text
   };
 }
 
-async function runAgentLoop(env, { system, prompt, model, authorization }) {
+async function runAgentLoop(env, { system, prompt, model, authorization, requestId, onProgress }) {
+  const progress = async () => {
+    if (typeof onProgress === "function") {
+      try {
+        await onProgress({ steps: steps.slice(), toolCalls: toolCalls.slice() });
+      } catch {
+        /* a progress write must never break the run */
+      }
+    }
+  };
   const orKey = openRouterKey(env);
   const nvKey = String(env.NVIDIA_API_KEY || "").trim();
   const attempts = [];
@@ -666,6 +676,7 @@ async function runAgentLoop(env, { system, prompt, model, authorization }) {
   for (const attempt of attempts) {
     try {
       steps.push(`Trying ${attempt.label} ${attempt.model}`);
+      await progress();
       const messages = [
         { role: "system", content: system + "\n\nYou are an agent. Use the provided tools when they help; otherwise answer directly and concisely." },
         { role: "user", content: prompt }
@@ -697,8 +708,9 @@ async function runAgentLoop(env, { system, prompt, model, authorization }) {
             steps.push(`Tool: ${call.function.name}(${JSON.stringify(args).slice(0, 160)})`);
             const startedAt = Date.now();
             const result = await runTool(env, call.function.name, args, authorization);
-            toolCalls.push(toolCallRecord(call.function.name, args, result, startedAt));
+            toolCalls.push(toolCallRecord(call.function.name, args, result, startedAt, requestId));
             steps.push(`Result: ${String(result).slice(0, 200)}`);
+            await progress();
             messages.push({ role: "tool", tool_call_id: call.id, content: String(result) });
           }
           continue;
@@ -709,8 +721,9 @@ async function runAgentLoop(env, { system, prompt, model, authorization }) {
           steps.push(`Tool: ${parsed.name}(${JSON.stringify(parsed.args).slice(0, 160)})`);
           const parsedStartedAt = Date.now();
           const result = await runTool(env, parsed.name, parsed.args, authorization);
-          toolCalls.push(toolCallRecord(parsed.name, parsed.args, result, parsedStartedAt));
+          toolCalls.push(toolCallRecord(parsed.name, parsed.args, result, parsedStartedAt, requestId));
           steps.push(`Result: ${String(result).slice(0, 200)}`);
+          await progress();
           messages.push({ role: "assistant", content });
           messages.push({ role: "user", content: `Tool ${parsed.name} returned: ${String(result)}. Now answer the user's request directly without more tool markup.` });
           continue;
@@ -1071,51 +1084,137 @@ export async function handleSpaApi(request, env, ctx) {
     if (!message) return sse([["error", { message: "Please enter a message or attach a file." }]]);
     let model = providerModel(env, route);
     const startTime = new Date().toISOString();
+    const startedMs = Date.now();
     const traceName = path === "/api/group/stream" ? "group-stream" : "chat-stream";
-    try {
-      const input = {
-        system: agent.systemPrompt || `You are ${agent.name || "Accio Assistant"}, an AI sourcing and marketing copilot.`,
-        prompt: message,
-        authorization: request.headers.get("authorization") || ""
-      };
-      let text;
+    const agentLabel = agent.name || "Accio Assistant";
+    const isGroup = path === "/api/group/stream";
+    const requestId = `req_${String(globalThis.crypto?.randomUUID?.() || Date.now().toString(36)).replace(/-/g, "").slice(0, 16)}`;
+
+    // Incremental SSE: every step is pushed to the browser as soon as it happens,
+    // so the reasoning panel fills in while the tool loop is still running.
+    const encoder = new TextEncoder();
+    const { readable, writable } = new TransformStream();
+    const writer = writable.getWriter();
+    let closed = false;
+    const emit = async (event, data) => {
+      if (closed) return;
+      try {
+        await writer.write(encoder.encode(`event: ${event}\ndata: ${JSON.stringify({ requestId, ...data })}\n\n`));
+      } catch {
+        closed = true;
+      }
+    };
+    const finish = async () => {
+      if (closed) return;
+      closed = true;
+      try {
+        await writer.close();
+      } catch {
+        /* client already gone */
+      }
+    };
+
+    const run = async () => {
       const agentSteps = [];
       let toolCalls = [];
-      if (openRouter || requested === "Auto" || openRouterKey(env)) {
-        const result = await runAgentLoop(env, { ...input, model: route.defaultModel || "" });
-        text = result.text;
-        model = result.model;
-        agentSteps.push(...result.steps);
-        toolCalls = result.toolCalls || [];
-      } else {
-        try {
-          text = await generate(env, route, input);
-        } catch (primaryError) {
-          if (!openRouterKey(env)) throw primaryError;
-          const fallback = await callOpenRouterRotating(env, input, "");
-          text = fallback.text;
-          model = fallback.model;
+      try {
+        if (isGroup) {
+          await emit("agent_start", { agentId: agent.id || "agent", agentName: agentLabel, model, requestedModel: requested });
         }
+        const input = {
+          system: agent.systemPrompt || `You are ${agentLabel}, an AI sourcing and marketing copilot.`,
+          prompt: message,
+          authorization: request.headers.get("authorization") || ""
+        };
+        const headerStep = `Loaded ${agentLabel} context and system playbook`;
+        await emit("reasoning", { steps: [headerStep], toolCalls: [] });
+        let text;
+        if (openRouter || requested === "Auto" || openRouterKey(env)) {
+          const result = await runAgentLoop(env, {
+            ...input,
+            model: route.defaultModel || "",
+            requestId,
+            onProgress: async (snapshot) => {
+              agentSteps.length = 0;
+              agentSteps.push(...snapshot.steps);
+              toolCalls = snapshot.toolCalls;
+              await emit("reasoning", {
+                steps: [headerStep, ...snapshot.steps, `Model: ${model}`],
+                toolCalls: snapshot.toolCalls
+              });
+            }
+          });
+          text = result.text;
+          model = result.model;
+          agentSteps.length = 0;
+          agentSteps.push(...result.steps);
+          toolCalls = result.toolCalls || [];
+        } else {
+          try {
+            text = await generate(env, route, input);
+          } catch (primaryError) {
+            if (!openRouterKey(env)) throw primaryError;
+            const fallback = await callOpenRouterRotating(env, input, "");
+            text = fallback.text;
+            model = fallback.model;
+          }
+        }
+        const durationMs = Math.max(1, Date.now() - startedMs);
+        const toolMs = toolCalls.reduce((sum, call) => sum + (Number(call.durationMs) || 0), 0);
+        await traceLangfuse(env, { name: traceName, input: message, output: text, model, requestedModel: requested, startTime, endTime: new Date().toISOString() });
+        const reasoningSteps = [headerStep, ...agentSteps, `Model: ${model}`];
+        await emit("delta", { text });
+        if (isGroup) {
+          await emit("agent_done", {
+            agentId: agent.id || "agent",
+            agentName: agentLabel,
+            output: text,
+            text,
+            toolCalls,
+            reasoningSteps,
+            durationMs,
+            durationSec: Math.max(1, Math.round(durationMs / 1000))
+          });
+        }
+        await emit("done", {
+          ok: true,
+          model,
+          requestedModel: requested,
+          text,
+          reasoningSteps,
+          toolCalls,
+          durationMs,
+          durationSec: Math.max(1, Math.round(durationMs / 1000)),
+          toolMs
+        });
+      } catch (error) {
+        await traceLangfuse(env, {
+          name: traceName,
+          input: message,
+          output: "",
+          model,
+          requestedModel: requested,
+          error: String(error?.message || error),
+          startTime,
+          endTime: new Date().toISOString()
+        });
+        await emit("error", { message: String(error?.message || error), reasoningSteps: [ `Loaded ${agentLabel} context and system playbook`, ...agentSteps, `Model: ${model}` ], toolCalls });
+      } finally {
+        await finish();
       }
-      await traceLangfuse(env, { name: traceName, input: message, output: text, model, requestedModel: requested, startTime, endTime: new Date().toISOString() });
-      if (path === "/api/group/stream") {
-        return sse([
-          ["agent_start", { agentId: agent.id || "agent", agentName: agent.name || "Accio Assistant", model, requestedModel: requested }],
-          ["delta", { text }],
-          ["agent_done", { agentId: agent.id || "agent", output: text, toolCalls }],
-          ["done", { ok: true, model, requestedModel: requested, text, toolCalls }]
-        ]);
+    };
+    run().catch(() => finish());
+
+    return new Response(readable, {
+      status: 200,
+      headers: {
+        "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache",
+        connection: "keep-alive",
+        "x-request-id": requestId,
+        "x-accel-buffering": "no"
       }
-      const reasoningSteps = [`Loaded ${agent.name || "Accio Assistant"} context and system playbook`, ...agentSteps, `Model: ${model}`];
-      return sse([
-        ["reasoning", { steps: reasoningSteps, toolCalls }],
-        ["delta", { text }],
-        ["done", { ok: true, model, requestedModel: requested, text, reasoningSteps, toolCalls }]
-      ]);
-    } catch (error) {
-      await traceLangfuse(env, { name: traceName, input: message, output: "", model, requestedModel: requested, error: String(error?.message || error), startTime, endTime: new Date().toISOString() });
-      return sse([["error", { message: String(error?.message || error) }]]);
-    }
+    });
   }
 
   // ---- Gemini-backed generators ---------------------------------------------
