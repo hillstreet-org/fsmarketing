@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ArrowDown,
   Box,
+  ChevronDown,
   ChevronRight,
   Globe,
   Moon,
@@ -62,9 +63,62 @@ const CUSTOM_MCP = [
   { name: 'Firecrawl', transport: 'streamable-http', tools: null as number | null, note: 'Authorize' },
 ];
 
-function Card({ children }: { children: React.ReactNode }) {
+function Card({
+  children,
+  title,
+}: {
+  children: React.ReactNode;
+  title?: string;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [height, setHeight] = useState<number | null>(null);
+
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = height ?? (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect().height;
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(72, Math.min(620, startH + (ev.clientY - startY)));
+      setHeight(next);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
   return (
-    <div className="rounded-2xl bg-[#17171A] border border-[#26262C] px-5 py-4">{children}</div>
+    <div
+      className="relative rounded-2xl bg-[#17171A] border border-[#26262C] px-5 py-4 flex flex-col"
+      style={height ? { height } : undefined}
+    >
+      {title && (
+        <button
+          type="button"
+          onClick={() => setCollapsed((v) => !v)}
+          className="flex items-center justify-between w-full text-left mb-2"
+          aria-expanded={!collapsed}
+        >
+          <span className="text-[11px] tracking-[0.12em] uppercase text-[#71717A]">{title}</span>
+          <ChevronDown
+            className={`w-3.5 h-3.5 text-[#52525B] transition-transform ${collapsed ? '-rotate-90' : ''}`}
+          />
+        </button>
+      )}
+      {!collapsed && (
+        <div className={`min-h-0 ${height ? 'flex-1 overflow-y-auto pr-1' : ''}`}>{children}</div>
+      )}
+      <span
+        onMouseDown={startResize}
+        role="separator"
+        aria-label="Resize section"
+        className="absolute right-2 bottom-1 w-4 h-2 cursor-ns-resize text-[#3A3A44] hover:text-[#6B7280] select-none text-[10px] leading-none text-center"
+      >
+        ⌄
+      </span>
+    </div>
   );
 }
 
@@ -272,7 +326,7 @@ export function SettingsView({
             {tab === 'shortcuts' && (
               <div className="space-y-3">
                 {SHORTCUTS.map((section) => (
-                  <Card key={section.group}>
+                  <Card key={section.group} title={section.group}>
                     <div className="flex items-center justify-between mb-2">
                       <p className="text-[11px] tracking-[0.12em] uppercase text-[#71717A]">
                         {section.group}

@@ -80,6 +80,7 @@ export function Composer({
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const modelAvailability = useModelAvailability();
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+  const [uploads, setUploads] = useState<Array<{ id: string; name: string; progress: number }>>([]);
   const [isListening, setIsListening] = useState(false);
   const [enhancing, setEnhancing] = useState(false);
   const [slashIndex, setSlashIndex] = useState(0);
@@ -135,6 +136,13 @@ export function Composer({
     const files = Array.from(e.target.files || []);
     const next: ComposerAttachment[] = [];
     for (const file of files.slice(0, 4)) {
+      const uploadId = `${file.name}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setUploads((prev) => [...prev, { id: uploadId, name: file.name, progress: 8 }]);
+      const ticker = window.setInterval(() => {
+        setUploads((prev) =>
+          prev.map((u) => (u.id === uploadId && u.progress < 90 ? { ...u, progress: u.progress + 9 } : u))
+        );
+      }, 120);
       if (/^image\//.test(file.type)) {
         const dataBase64 = await new Promise<string>((resolve) => {
           const reader = new FileReader();
@@ -154,6 +162,11 @@ export function Composer({
           textContent: textContent.slice(0, 8000),
         });
       }
+      window.clearInterval(ticker);
+      setUploads((prev) => prev.map((u) => (u.id === uploadId ? { ...u, progress: 100 } : u)));
+      window.setTimeout(() => {
+        setUploads((prev) => prev.filter((u) => u.id !== uploadId));
+      }, 420);
     }
     setAttachments((prev) => [...prev, ...next]);
     setMenuOpen(false);
@@ -218,6 +231,28 @@ export function Composer({
   return (
     <div className="w-full">
       <div className="relative rounded-2xl bg-[#1A1A1D] border border-[#2C2C31] focus-within:border-[#3F3F46] transition-colors shadow-[0_6px_28px_rgba(0,0,0,0.35)]">
+        {/* Uploads in progress */}
+        {uploads.length > 0 && (
+          <div className="flex flex-wrap gap-2 px-4 pt-3">
+            {uploads.map((u) => (
+              <div
+                key={u.id}
+                className="flex items-center gap-2 rounded-lg bg-[#22222A] border border-[#34343A] px-2.5 py-1.5 text-xs text-[#E4E4E7]"
+              >
+                <span className="w-3.5 h-3.5 rounded-full border-2 border-[#34D399] border-t-transparent animate-spin" />
+                <span className="max-w-[150px] truncate">{u.name}</span>
+                <span className="w-24 h-1 rounded-full bg-[#34343A] overflow-hidden">
+                  <span
+                    className="block h-full rounded-full bg-[#34D399] transition-all"
+                    style={{ width: `${u.progress}%` }}
+                  />
+                </span>
+                <span className="tabular-nums text-[#8E8E98]">{u.progress}%</span>
+              </div>
+            ))}
+          </div>
+        )}
+
         {/* Attached files */}
         {attachments.length > 0 && (
           <div className="flex flex-wrap gap-2 px-4 pt-3">
