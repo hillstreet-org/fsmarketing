@@ -15,6 +15,7 @@ GitBook / Notion-ready technical reference modeled after [`morluto/rea`](https:/
 - `src/components/SourcingView.tsx` — Global sourcing studio with structured factory benchmark tables
 - `src/components/DesignView.tsx` — Design Expert creative brief, storyboard & multilingual UGC script generator
 - `src/components/MessagesView.tsx` — Unified inbox across agent threads and group rooms
+- `src/components/AgentHubView.tsx` — Agent Hub mirror of `https://agenthub.accio-ai.com` (captured page-1 agents/skills, topic taxonomy, Agent-vs-Skill guide, install steps; links out to the live hub for the full catalogue). Data: `src/data/agentHub.ts`, assets: `public/agenthub/`
 
 ## Server API (`server.ts`)
 

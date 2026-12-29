@@ -48,6 +48,9 @@ export const SITE_CONFIG = {
   },
 
   // Reference links
+  agentHubUrl: 'https://agenthub.accio-ai.com',
+
+  // Reference links
   officialTutorialsUrl: 'https://www.accio.com/work/tutorial',
   officialYouTubeUrl: 'https://www.youtube.com/@Accio_official',
   officialSkillsDocUrl: 'https://www.accio.com/work/doc?slug=help-skills',

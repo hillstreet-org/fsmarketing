@@ -135,18 +135,19 @@ export function CustomizeSidebarModal({
   onClose,
 }: {
   open: boolean;
-  pinned: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials'>;
-  onToggle: (id: 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials') => void;
+  pinned: Array<'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub'>;
+  onToggle: (id: 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub') => void;
   onClose: () => void;
 }) {
   if (!open) return null;
-  const items: Array<{ id: 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials'; label: string; desc: string }> = [
+  const items: Array<{ id: 'design' | 'sourcing' | 'knowledge' | 'channels' | 'trade-tools' | 'tutorials' | 'agenthub'; label: string; desc: string }> = [
     { id: 'trade-tools', label: 'Trade Tools', desc: 'All 10 calculators, Product Copy & Repos' },
     { id: 'design', label: 'Design', desc: 'Creative briefs, posters & UGC scripts' },
     { id: 'sourcing', label: 'Sourcing', desc: 'Global supplier comparison & RFQs' },
     { id: 'knowledge', label: 'Knowledge Base', desc: 'Docs, brand rules & task outputs' },
     { id: 'channels', label: 'Channels', desc: 'Telegram, Discord, DingTalk & WeChat bots' },
     { id: 'tutorials', label: 'Tutorials', desc: 'Interactive quickstart & workflow guides' },
+    { id: 'agenthub', label: 'Agent Hub', desc: 'Agent & Skill marketplace mirror (live hub)' },
   ];
 
   return (

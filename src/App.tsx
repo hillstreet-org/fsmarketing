@@ -25,6 +25,7 @@ import { DesignView } from './components/DesignView';
 import { MessagesView } from './components/MessagesView';
 import { TradeToolsView, type TradeToolTab } from './components/TradeToolsView';
 import { TutorialsView } from './components/TutorialsView';
+import { AgentHubView } from './components/AgentHubView';
 import type { ComposerAttachment } from './components/Composer';
 import {
   AccountModal,
@@ -838,6 +839,8 @@ export default function App() {
             }}
           />
         )}
+
+        {activeSection === 'agenthub' && <AgentHubView />}
 
         {activeSection === 'messages' && (
           <MessagesView
